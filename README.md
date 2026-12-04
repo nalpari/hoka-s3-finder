@@ -1,31 +1,78 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# hoka-s3-finder
 
-## Getting Started
+[Next.js](https://nextjs.org)로 만든 S3 탐색기 프로젝트입니다. 패키지 매니저는 [pnpm](https://pnpm.io)을 씁니다.
 
-This project uses [pnpm](https://pnpm.io). Install dependencies and start the development server:
+## 요구 사항
+
+- Node.js 20.9.0 이상
+- pnpm 12 (`package.json`의 `packageManager` 필드에 버전이 고정되어 있습니다)
+
+## 설치와 실행
+
+운영체제에 맞는 절차를 따르세요. 개발 서버가 뜨면 브라우저에서 [http://localhost:3000](http://localhost:3000)을 엽니다.
+
+### macOS
 
 ```bash
+# 1. Node.js 설치 (Homebrew 기준)
+brew install node
+
+# 2. pnpm 활성화
+corepack enable pnpm
+# corepack 이 없다면: npm install -g pnpm
+
+# 3. 의존성 설치와 개발 서버 실행
 pnpm install
 pnpm dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+### Linux
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+```bash
+# 1. Node.js 설치 (nvm 기준, 배포판 패키지 매니저를 써도 됩니다)
+curl -o- https://raw.githubusercontent.com/nvm-sh/nvm/master/install.sh | bash
+source ~/.bashrc
+nvm install --lts
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+# 2. pnpm 활성화
+corepack enable pnpm
+# corepack 이 없다면: npm install -g pnpm
 
-## Learn More
+# 3. 의존성 설치와 개발 서버 실행
+pnpm install
+pnpm dev
+```
 
-To learn more about Next.js, take a look at the following resources:
+### Windows
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+PowerShell에서 실행합니다.
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+```powershell
+# 1. Node.js 설치 (winget 기준, https://nodejs.org 설치 파일을 써도 됩니다)
+winget install OpenJS.NodeJS.LTS
 
-## Deploy on Vercel
+# 2. pnpm 활성화 (관리자 권한 PowerShell 필요)
+corepack enable pnpm
+# corepack 이 없다면: npm install -g pnpm
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+# 3. 새 터미널을 열고 의존성 설치와 개발 서버 실행
+pnpm install
+pnpm dev
+```
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+## 스크립트
+
+| 명령 | 설명 |
+| --- | --- |
+| `pnpm dev` | 개발 서버 실행 |
+| `pnpm build` | 프로덕션 빌드 |
+| `pnpm start` | 빌드 결과로 서버 실행 (`pnpm build` 먼저 실행) |
+| `pnpm lint` | ESLint 검사 |
+
+`src/app/page.tsx`를 고치면 페이지가 자동으로 갱신됩니다.
+
+## 참고 자료
+
+- [Next.js 문서](https://nextjs.org/docs)
+- [pnpm 문서](https://pnpm.io)
+- 프로젝트 지식 문서: [okf/index.md](okf/index.md)
