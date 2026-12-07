@@ -1,17 +1,31 @@
 # hoka-s3-finder
 
-[Next.js](https://nextjs.org)로 만든 S3 탐색기 프로젝트입니다. 패키지 매니저는 [pnpm](https://pnpm.io)을 씁니다.
+S3 버킷의 파일을 찾고, 미리 보고, 이름을 바꾸고, 지우는 탐색기입니다. [Next.js](https://nextjs.org)로 만들고 데스크톱 앱으로 배포합니다. 기본 설정은 HOKA QA/개발 버킷(`hoka-qd-contents`, `hoka-qd-interface-data`)입니다.
 
-## 요구 사항
+> **삭제는 되돌릴 수 없습니다.** 버킷 버전 관리가 꺼져 있어 지운 파일은 복구되지 않고, 그 key를 저장해 둔 FO·BO 화면이 깨질 수 있습니다. 이름 바꾸기도 복사 후 원본을 지우는 작업입니다.
 
-- Node.js 20.9.0 이상
+## 사용자용: 앱으로 쓰기
+
+1. **전제**: 본인 회사 계정이 AWS IAM Identity Center에 등록되어 있고, 계정 `874927897637`의 `3Top-CustomAccess` 역할이 연결되어 있어야 합니다. 없다면 AWS 관리자에게 요청하세요.
+2. GitHub Releases에서 OS에 맞는 파일을 받아 설치합니다(맥은 애플 실리콘, 윈도우는 x64).
+3. 첫 실행 경고 넘기기(서명하지 않은 사내 앱입니다).
+   - 맥: "시스템 설정 → 개인정보 보호 및 보안 → 그래도 열기"
+   - 윈도우: SmartScreen에서 "추가 정보 → 실행"
+4. 앱에서 **로그인**을 누르고, **브라우저에서 열기**로 열린 페이지에서 확인 코드를 승인합니다. AWS CLI 설치나 `aws configure sso`는 필요 없습니다.
+5. 로그인은 보통 8~12시간 유지됩니다. 만료되면 다시 **로그인**을 누르세요.
+
+## 개발자용
+
+### 요구 사항
+
+- Node.js 24 이상 (`pnpm test`가 TypeScript 테스트 파일을 Node로 바로 실행합니다)
 - pnpm 12 (`package.json`의 `packageManager` 필드에 버전이 고정되어 있습니다)
 
-## 설치와 실행
+### 설치와 실행
 
-운영체제에 맞는 절차를 따르세요. 개발 서버가 뜨면 브라우저에서 [http://localhost:3000](http://localhost:3000)을 엽니다.
+운영체제에 맞는 절차를 따르세요. 개발 서버가 뜨면 브라우저에서 [http://127.0.0.1:3000](http://127.0.0.1:3000)을 엽니다. 개발 서버는 이 PC(`127.0.0.1`)에서만 열립니다.
 
-### macOS
+#### macOS
 
 ```bash
 # 1. Node.js 설치 (Homebrew 기준)
@@ -26,7 +40,7 @@ pnpm install
 pnpm dev
 ```
 
-### Linux
+#### Linux
 
 ```bash
 # 1. Node.js 설치 (nvm 기준, 배포판 패키지 매니저를 써도 됩니다)
@@ -43,7 +57,7 @@ pnpm install
 pnpm dev
 ```
 
-### Windows
+#### Windows
 
 PowerShell에서 실행합니다.
 
@@ -60,7 +74,7 @@ pnpm install
 pnpm dev
 ```
 
-## 스크립트
+### 스크립트
 
 | 명령 | 설명 |
 | --- | --- |
@@ -68,11 +82,17 @@ pnpm dev
 | `pnpm build` | 프로덕션 빌드 |
 | `pnpm start` | 빌드 결과로 서버 실행 (`pnpm build` 먼저 실행) |
 | `pnpm lint` | ESLint 검사 |
+| `pnpm test` | 로직 테스트 (가짜 S3·SSO로 실행, AWS 접속 없음) |
 
-`src/app/page.tsx`를 고치면 페이지가 자동으로 갱신됩니다.
+### 설정과 다른 프로젝트용 빌드
+
+SSO 접속 정보(시작 URL·SSO 리전·계정·역할), 버킷 리전, 버킷 목록은 [`src/config.ts`](src/config.ts) 한 파일에만 있습니다. 다른 프로젝트용 앱은 이 파일만 바꿔 다시 빌드합니다. 버킷에 `writable: true`를 적지 않으면 읽기 전용입니다.
+
+개발 서버에서 로그인하면 토큰이 `~/.hoka-s3-finder/sso-token.json`에 저장됩니다. 앱과 같은 파일을 씁니다.
 
 ## 참고 자료
 
 - [Next.js 문서](https://nextjs.org/docs)
 - [pnpm 문서](https://pnpm.io)
 - 프로젝트 지식 문서: [okf/index.md](okf/index.md)
+- 설계와 구현 계획: [docs/superpowers/specs/2026-12-04-s3-explorer-design.md](docs/superpowers/specs/2026-12-04-s3-explorer-design.md), [docs/superpowers/plans/2026-12-04-s3-explorer.md](docs/superpowers/plans/2026-12-04-s3-explorer.md)

@@ -1,5 +1,9 @@
 # Directory Update Log
 
+## 2026-12-07
+
+- **hoka-s3-finder (탐색기 구현 반영)**: [hoka-s3-finder](/projects/hoka-s3-finder.md)의 현재 상태를 create-next-app 초기에서 탐색기 구현으로 바꾸고, 앱 안 SSO 로그인·토큰 파일 위치, 버킷 표, 이름 바꾸기·삭제 안전장치, 파일 구조, `pnpm test`를 적었다. SSO 시작 URL·리전과 Electron 배포는 아직 남았다.
+
 ## 2026-12-04
 
 - **OKF bundle (지식 번들 추가)**(사용자 요청 2026-12-04): hoka-dev-bo의 `okf/`(OKF v0.2) 구조를 따라 번들을 만들었다. [hoka-s3-finder](/projects/hoka-s3-finder.md), [Worktrees](/development/worktrees.md)를 두고, 코드가 바뀌면 문서 갱신을 확인하는 `.claude/hooks/okf-sync.sh` 훅을 붙였다. hoka-dev-bo의 화면·엑셀·코딩 컨벤션 문서는 백오피스 전용이라 옮기지 않았다.
