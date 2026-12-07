@@ -1,0 +1,72 @@
+name: Release
+
+# release 브랜치의 병합 커밋에 v<package.json version> 태그를 푸시하면
+# 윈도우(x64)·맥(arm64) 데스크톱 앱을 빌드해 GitHub Releases에 올린다.
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: 태그와 package.json 버전, release 브랜치 포함 여부 확인
+        run: |
+          version="v$(node -p "require('./package.json').version")"
+          if [ "$GITHUB_REF_NAME" != "$version" ]; then
+            echo "::error::태그 $GITHUB_REF_NAME 와 package.json 버전 $version 이 다릅니다"
+            exit 1
+          fi
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/release; then
+            echo "::error::태그 커밋이 release 브랜치에 없습니다. main → release PR을 병합한 뒤 release에 태그를 붙이세요"
+            exit 1
+          fi
+
+  build:
+    needs: check
+    strategy:
+      matrix:
+        os: [windows-latest, macos-latest] # macos-latest는 arm64 러너
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+      - name: pnpm (package.json packageManager 버전)
+        # Node 25부터 corepack이 Node에 들어 있지 않다.
+        run: |
+          npm install -g corepack
+          corepack enable pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm test
+      - name: 데스크톱 앱 빌드(서명 없음)
+        run: pnpm build:app
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      - uses: actions/upload-artifact@v7
+        with:
+          name: app-${{ matrix.os }}
+          path: |
+            dist/*.exe
+            dist/*.dmg
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          path: artifacts
+          merge-multiple: true
+      - name: GitHub Release 만들기
+        run: gh release create "$GITHUB_REF_NAME" artifacts/* --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --generate-notes
+        env:
+          GH_TOKEN: ${{ github.token }}
