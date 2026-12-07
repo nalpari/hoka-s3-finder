@@ -1,0 +1,25 @@
+appId: com.hoka.s3-finder
+productName: HOKA S3 Finder
+artifactName: ${productName}-${version}-${os}-${arch}.${ext}
+directories:
+  output: dist
+# 앱 코드는 Electron 메인뿐이다. Next 서버와 그 의존성은 extraResources의 app-server에 이미 들어 있다.
+files:
+  - electron/main.mjs
+  - package.json
+  - "!node_modules/**"
+extraResources:
+  - from: .next/app-server
+    to: app-server
+  # electron-builder는 하위의 node_modules를 걸러 낸다(필터로도 안 돌아옴). 서버 의존성이라 폴더째 따로 넣는다.
+  - from: .next/app-server/node_modules
+    to: app-server/node_modules
+mac:
+  target:
+    - target: dmg
+      arch: [arm64]
+  identity: null # 서명 없음: 첫 실행 때 "그래도 열기" 안내(README)
+win:
+  target:
+    - target: nsis
+      arch: [x64]
