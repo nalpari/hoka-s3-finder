@@ -90,6 +90,8 @@ SSO 접속 정보(시작 URL·SSO 리전·계정·역할), 버킷 리전, 버킷
 
 개발 서버에서 로그인하면 토큰이 `~/.hoka-s3-finder/sso-token.json`에 저장됩니다. 앱과 같은 파일을 씁니다.
 
+시험용 계정으로 확인할 때는 개발 서버를 `S3_FINDER_DEV_PROFILE=<~/.aws 프로필 이름>`으로 띄우면 SSO 대신 그 프로필로 S3에 접속합니다(배포 앱에서는 무시). 버킷과 리전은 `src/config.ts`를 로컬에서만 바꿉니다.
+
 ## 참고 자료
 
 - [Next.js 문서](https://nextjs.org/docs)

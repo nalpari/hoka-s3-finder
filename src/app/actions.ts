@@ -33,12 +33,15 @@ let client: S3Client;
 let store: Store;
 let pending: PendingLogin | null = null; // client secret·device code는 서버에만 둔다
 
+// 개발 전용 시험 접속: `pnpm dev` 때 S3_FINDER_DEV_PROFILE=<~/.aws 프로필>을 주면 SSO 대신 그 프로필로 붙는다.
+// 배포 앱(NODE_ENV=production)은 무시한다.
+const devProfile = process.env.NODE_ENV === 'production' ? undefined : process.env.S3_FINDER_DEV_PROFILE;
+
 // 로그인 뒤 메모리에 남은 이전 자격 증명을 버리려고 다시 만든다.
 function connect() {
-  client = new S3Client({
-    region: CONFIG.region,
-    credentials: roleCredentials(new SSOClient({ region: ssoRegion }), TOKEN_PATH, CONFIG.sso),
-  });
+  client = new S3Client(devProfile
+    ? { region: CONFIG.region, profile: devProfile }
+    : { region: CONFIG.region, credentials: roleCredentials(new SSOClient({ region: ssoRegion }), TOKEN_PATH, CONFIG.sso) });
   store = createS3Store(client);
 }
 connect();
