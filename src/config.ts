@@ -6,8 +6,13 @@ export const CONFIG: {
   region: string;
   buckets: readonly Bucket[];
 } = {
-  // 앱 안 SSO 로그인 접속 정보(비밀 아님). startUrl·region은 HOKA SSO 정보를 받으면 채운다.
-  sso: { startUrl: '', region: '', accountId: '874927897637', roleName: '3Top-CustomAccess' },
+  // 앱 안 SSO 로그인 접속 정보(비밀 아님).
+  sso: {
+    startUrl: 'https://identitycenter.amazonaws.com/ssoins-72309d783190510b',
+    region: 'ap-northeast-2',
+    accountId: '874927897637',
+    roleName: '3Top-CustomAccess',
+  },
   region: 'ap-northeast-2',
   buckets: [
     { name: 'hoka-qd-contents', writable: true, publicBaseUrl: 'https://hoka-qd-contents.innoplecloud.net' },
