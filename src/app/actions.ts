@@ -11,6 +11,8 @@ import { createS3Store } from '@/lib/s3-store';
 import { finishLogin, roleCredentials, startLogin, TOKEN_PATH, type PendingLogin } from '@/lib/sso';
 import { toFailure, type ActionFailure } from '@/lib/errors';
 import { previewKind } from '@/lib/view';
+import { isLocalHost } from '@/lib/local-host';
+import { headers } from 'next/headers';
 
 export type ActionResult<T> = { ok: true; data: T } | ActionFailure;
 export type Preview = {
@@ -46,8 +48,10 @@ function connect() {
 }
 connect();
 
+// 모든 액션이 여기를 거친다. 이 PC 주소로 들어온 요청만 받는다(DNS 리바인딩 방어).
 async function run<T>(context: string, fn: () => Promise<T>): Promise<ActionResult<T>> {
   try {
+    if (!isLocalHost((await headers()).get('host'))) throw new OpError('이 PC(127.0.0.1)에서 연 화면에서만 쓸 수 있습니다');
     return { ok: true, data: await fn() };
   } catch (e) {
     return toFailure(e, context);
