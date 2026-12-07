@@ -2,12 +2,12 @@ import type { Bucket } from './lib/buckets.ts';
 
 // 빌드마다 바꾸는 유일한 파일. 다른 프로젝트용 빌드는 이 값만 바꾼다.
 export const CONFIG: {
-  profile: string;
+  sso: { startUrl: string; region: string; accountId: string; roleName: string };
   region: string;
   buckets: readonly Bucket[];
 } = {
-  // ~/.aws/config의 프로필 이름. HOKA SSO 정보를 받으면 확정한다.
-  profile: 'hoka-qd',
+  // 앱 안 SSO 로그인 접속 정보(비밀 아님). startUrl·region은 HOKA SSO 정보를 받으면 채운다.
+  sso: { startUrl: '', region: '', accountId: '874927897637', roleName: '3Top-CustomAccess' },
   region: 'ap-northeast-2',
   buckets: [
     { name: 'hoka-qd-contents', writable: true, publicBaseUrl: 'https://hoka-qd-contents.innoplecloud.net' },
