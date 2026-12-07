@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { folderEntries, searchEntries, sortEntries, previewKind, plannedMoves, renameProblem } from './view.ts';
+import { folderEntries, searchEntries, sortEntries, previewKind, plannedMoves, renameProblem, fmtSize, parentOf } from './view.ts';
 
 const it = (key: string, size = 1) => ({ key, size, lastModified: '2026-12-01T00:00:00.000Z' });
 
@@ -52,4 +52,15 @@ test('previewKind', () => {
   assert.equal(previewKind('a/x.svg'), 'text');
   assert.equal(previewKind('a/x.pdf'), 'other');
   assert.equal(previewKind('a/noext'), 'other');
+});
+test('fmtSize는 시안과 같은 단위 표기', () => {
+  assert.equal(fmtSize(6), '6 B');
+  assert.equal(fmtSize(178951), '174.8 KB');
+  assert.equal(fmtSize(2.4e6), '2.3 MB');
+});
+test('parentOf는 파일·폴더 key의 상위 접두어', () => {
+  assert.equal(parentOf('bo/2026/x.png'), 'bo/2026/');
+  assert.equal(parentOf('bo/2026/'), 'bo/');
+  assert.equal(parentOf('hello.txt'), '');
+  assert.equal(parentOf('bo/'), '');
 });

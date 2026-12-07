@@ -75,3 +75,29 @@ export function renameProblem(items: S3Item[], entry: Entry, to: string): string
   if (hit) return `이미 있는 key 입니다: ${hit[1]}`;
   return '';
 }
+
+export function fmtSize(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  const units = ['KB', 'MB', 'GB'];
+  let value = bytes / 1024;
+  let i = 0;
+  while (value >= 1024 && i < units.length - 1) {
+    value /= 1024;
+    i++;
+  }
+  return `${value.toFixed(1)} ${units[i]}`;
+}
+
+// ISO 시각을 이 PC의 로컬 시각 'YYYY-MM-DD HH:mm'으로. 빈 값은 '—'.
+export function fmtDate(iso: string): string {
+  if (!iso) return '—';
+  const d = new Date(iso);
+  const p = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+}
+
+// key가 들어 있는 폴더의 접두어. 'bo/x.png' → 'bo/', 'bo/2026/' → 'bo/'.
+export function parentOf(key: string): string {
+  const body = key.endsWith('/') ? key.slice(0, -1) : key;
+  return body.slice(0, body.lastIndexOf('/') + 1);
+}

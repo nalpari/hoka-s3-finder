@@ -1,0 +1,317 @@
+'use client';
+
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { CONFIG } from '@/config';
+import type { Bucket } from '@/lib/buckets';
+import type { S3Item } from '@/lib/s3-ops';
+import { fmtDate, fmtSize, folderEntries, parentOf, previewKind, searchEntries, sortEntries, type Entry, type SortKey } from '@/lib/view';
+import { finishLoginAction, listItems, startLoginAction } from './actions';
+import { DetailPanel } from './detail-panel';
+import { DeleteDialog, RenameDialog } from './entry-dialogs';
+
+// 화면 기준: docs/design/s3-explorer.html (마크업·클래스 이름을 그대로 쓴다)
+
+type ViewState = 'loading' | 'ok' | 'auth';
+type Sort = { by: SortKey; dir: 'asc' | 'desc' };
+
+const line = { fill: 'none', stroke: 'currentColor', strokeWidth: 1.5, 'aria-hidden': true } as const;
+const ICON = {
+  folder: <svg viewBox="0 0 16 16" {...line}><path d="M1.75 4.25v8c0 .55.45 1 1 1h10.5c.55 0 1-.45 1-1v-6.5c0-.55-.45-1-1-1H8L6.5 3.25H2.75c-.55 0-1 .45-1 1z" /></svg>,
+  image: <svg viewBox="0 0 16 16" {...line}><rect x="2" y="2.5" width="12" height="11" rx="1.5" /><circle cx="6" cy="6.5" r="1.2" /><path d="m2.5 12 3.5-3.5 2.5 2.5 2-2 3 3" /></svg>,
+  text: <svg viewBox="0 0 16 16" {...line}><path d="M3.5 1.75h6l3 3v9.5h-9z" /><path d="M9.5 1.75v3h3M5.75 8h4.5M5.75 10.5h4.5" /></svg>,
+  other: <svg viewBox="0 0 16 16" {...line}><path d="M3.5 1.75h6l3 3v9.5h-9z" /><path d="M9.5 1.75v3h3" /></svg>,
+  lock: <svg viewBox="0 0 12 12" {...line} strokeWidth={1.3}><rect x="2" y="5.5" width="8" height="5" rx="1" /><path d="M4 5.5V4a2 2 0 0 1 4 0v1.5" /></svg>,
+  pen: <svg viewBox="0 0 12 12" {...line} strokeWidth={1.3}><path d="M8 1.8 10.2 4 4.2 10H2V7.8z" /></svg>,
+  search: <svg viewBox="0 0 16 16" {...line}><circle cx="7" cy="7" r="5" /><path d="m11 11 3.5 3.5" /></svg>,
+  refresh: <svg viewBox="0 0 16 16" {...line}><path d="M13.5 8a5.5 5.5 0 1 1-1.6-3.9M13.5 2v3.5H10" /></svg>,
+  warning: <svg viewBox="0 0 16 16" {...line}><path d="M8 1.8 15 14H1z" /><path d="M8 6v3.5M8 11.6v.4" /></svg>,
+};
+const sortIcon = (dir: Sort['dir']) => (
+  <svg viewBox="0 0 12 12" {...line}><path d={dir === 'asc' ? 'M3 7.5 6 4.5l3 3' : 'M3 4.5 6 7.5l3-3'} /></svg>
+);
+
+export default function Explorer() {
+  const [bucket, setBucket] = useState<Bucket>(CONFIG.buckets[0]);
+  const [items, setItems] = useState<S3Item[]>([]);
+  const [view, setView] = useState<ViewState>('loading');
+  const [reload, setReload] = useState(0);
+  const [error, setError] = useState<string | null>(null);
+  const [prefix, setPrefix] = useState('');
+  const [queryInput, setQueryInput] = useState('');
+  const [sort, setSort] = useState<Sort>({ by: 'name', dir: 'asc' });
+  const [selected, setSelected] = useState<string | null>(null);
+  const [showDetail, setShowDetail] = useState(false);
+  const [dialog, setDialog] = useState<{ kind: 'rename' | 'delete'; entry: Entry } | null>(null);
+  const [toast, setToast] = useState({ text: '', show: false });
+  const toastTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const searchRef = useRef<HTMLInputElement>(null);
+  const query = queryInput.trim();
+
+  useEffect(() => {
+    let cancelled = false;
+    listItems(bucket.name).then(r => {
+      if (cancelled) return;
+      if (r.ok) {
+        setItems(r.data);
+        setView('ok');
+      } else if (r.auth) {
+        setItems([]);
+        setView('auth');
+      } else {
+        setError(r.message);
+        setView('ok');
+      }
+    });
+    return () => { cancelled = true; };
+  }, [bucket, reload]);
+
+  useEffect(() => {
+    const onKey = (ev: KeyboardEvent) => {
+      if (ev.key === '/' && document.activeElement?.tagName !== 'INPUT') {
+        ev.preventDefault();
+        searchRef.current?.focus();
+      }
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, []);
+
+  // 좁은 화면에서 목록 ↔ 상세 전환(시안 CSS가 body.show-detail을 본다)
+  useEffect(() => { document.body.classList.toggle('show-detail', showDetail); }, [showDetail]);
+
+  const refresh = () => {
+    setView('loading');
+    setReload(n => n + 1);
+  };
+  const showToast = (text: string) => {
+    setToast({ text, show: true });
+    clearTimeout(toastTimer.current);
+    toastTimer.current = setTimeout(() => setToast(t => ({ ...t, show: false })), 2200);
+  };
+  const enter = (key: string) => {
+    setPrefix(key);
+    setQueryInput('');
+    setSelected(null);
+  };
+  const openRow = (key: string) => {
+    if (key.endsWith('/') && selected === key) enter(key);
+    else {
+      setSelected(key);
+      setShowDetail(true);
+    }
+  };
+  const changeBucket = (name: string) => {
+    setBucket(CONFIG.buckets.find(b => b.name === name)!);
+    setPrefix('');
+    setQueryInput('');
+    setSelected(null);
+    setItems([]);
+    setView('loading');
+  };
+  const sortBy = (by: SortKey) => setSort(s => ({ by, dir: s.by === by && s.dir === 'asc' ? 'desc' : 'asc' }));
+
+  const entries = view === 'ok' ? sortEntries(query ? searchEntries(items, query) : folderEntries(items, prefix), sort.by, sort.dir) : [];
+  const selectedEntry = view === 'ok' && selected ? folderEntries(items, parentOf(selected)).find(e => e.key === selected) ?? null : null;
+
+  const parts = prefix.split('/').filter(Boolean);
+  const crumbs: ReactNode[] = [<button key="root" type="button" onClick={() => enter('')}>{bucket.name}</button>];
+  parts.forEach((part, i) => {
+    const to = parts.slice(0, i + 1).join('/') + '/';
+    crumbs.push(<span key={`s${i}`} className="sep">/</span>);
+    crumbs.push(i === parts.length - 1
+      ? <span key={to} className="here">{part}</span>
+      : <button key={to} type="button" onClick={() => enter(to)}>{part}</button>);
+  });
+  if (parts.length) crumbs.push(<span key="end" className="sep">/</span>);
+
+  const files = entries.filter(e => e.kind === 'file');
+  const summary = query
+    ? <><span>{bucket.name} 전체에서 {entries.length}개 찾음</span><span><button className="btn ghost" type="button" style={{ height: 24, padding: '0 6px' }} onClick={() => setQueryInput('')}>검색 지우기</button></span></>
+    : view === 'ok'
+      ? <><span>폴더 {entries.length - files.length}개</span><span>파일 {files.length}개, {fmtSize(files.reduce((a, b) => a + b.size, 0))}</span><span>버킷 전체 {items.length}개</span></>
+      : <span>—</span>;
+
+  const head = (by: SortKey, label: string, right = false) => {
+    const on = sort.by === by;
+    return (
+      <th className={right ? 'r' : undefined} aria-sort={on ? (sort.dir === 'asc' ? 'ascending' : 'descending') : undefined}>
+        <button type="button" onClick={() => sortBy(by)}>{label}{on && sortIcon(sort.dir)}</button>
+      </th>
+    );
+  };
+
+  let rows: ReactNode;
+  if (view === 'loading') {
+    rows = <>
+      {Array.from({ length: 9 }, (_, i) => (
+        <tr key={i} className="skeleton" aria-hidden="true">
+          <td><span style={{ width: `${40 + (i * 17) % 45}%` }} /></td>
+          <td className="r"><span style={{ width: 56, marginLeft: 'auto' }} /></td>
+          <td className="r"><span style={{ width: 120, marginLeft: 'auto' }} /></td>
+        </tr>
+      ))}
+      <tr className="sr"><td>목록을 불러오는 중</td></tr>
+    </>;
+  } else if (view === 'auth') {
+    rows = <tr className="empty-row"><td colSpan={3}><strong>목록을 불러오지 못했습니다</strong>로그인한 뒤 새로고침하면 다시 불러옵니다.</td></tr>;
+  } else if (entries.length === 0) {
+    rows = query
+      ? <tr className="empty-row"><td colSpan={3}><strong>‘{query}’ 가 들어간 key 가 없습니다</strong>대소문자는 구분하지 않습니다. 경로의 일부(예: main-display, 2026/11)로도 찾을 수 있습니다.</td></tr>
+      : <tr className="empty-row"><td colSpan={3}><strong>이 폴더는 비어 있습니다</strong>상위 폴더로 돌아가세요.</td></tr>;
+  } else {
+    rows = entries.map(e => {
+      const isFolder = e.kind === 'folder';
+      const cut = e.name.lastIndexOf('/') + 1;
+      const label = query
+        ? <><span className="dir">{e.name.slice(0, cut)}</span>{e.name.slice(cut)}</>
+        : e.name + (isFolder ? '/' : '');
+      return (
+        <tr key={e.key} className={isFolder ? 'is-folder' : undefined} aria-selected={e.key === selected} tabIndex={0}
+          onClick={() => openRow(e.key)}
+          onDoubleClick={() => { if (isFolder) enter(e.key); }}
+          onKeyDown={ev => { if (ev.key === 'Enter') openRow(e.key); }}>
+          <td><div className="name">{isFolder ? ICON.folder : ICON[previewKind(e.key)]}<span title={e.key}>{label}</span></div></td>
+          <td className="r">{fmtSize(e.size)}</td>
+          <td className="r date">{fmtDate(e.lastModified)}</td>
+        </tr>
+      );
+    });
+  }
+
+  return (
+    <div className="app" data-state={view}>
+      <header className="bar">
+        <div className="brand">
+          <svg className="mark" viewBox="0 0 22 22" aria-hidden="true">
+            <rect x="1" y="3" width="20" height="16" rx="4" fill="#1b6c80" />
+            <path d="M6 9h10M6 13h6" stroke="#fff" strokeWidth="2" strokeLinecap="round" />
+          </svg>
+          <b>HOKA S3 Finder</b>
+          <div className="bucket">
+            <label className="sr" htmlFor="bucket">버킷</label>
+            <select id="bucket" value={bucket.name} onChange={ev => changeBucket(ev.target.value)}>
+              {CONFIG.buckets.map(b => <option key={b.name}>{b.name}</option>)}
+            </select>
+            <span className="pill">{bucket.writable ? <>{ICON.pen}쓰기 가능</> : <>{ICON.lock}읽기 전용</>}</span>
+          </div>
+        </div>
+        <div className="search">
+          {ICON.search}
+          <label className="sr" htmlFor="q">버킷 전체에서 파일 찾기</label>
+          <input id="q" ref={searchRef} type="search" placeholder="버킷 전체에서 파일 이름이나 경로로 찾기" autoComplete="off"
+            value={queryInput} onChange={ev => setQueryInput(ev.target.value)} />
+          <kbd>/</kbd>
+        </div>
+        <div className="bar-end">{CONFIG.sso.accountId} · {CONFIG.sso.roleName} · {CONFIG.region} · 127.0.0.1</div>
+      </header>
+
+      <main className="sheet">
+        {view === 'auth' && <LoginBanner onLoggedIn={refresh} />}
+        {error && (
+          <div className="banner error" role="alert">
+            {ICON.warning}
+            <p>{error}</p>
+            <button className="btn ghost" type="button" onClick={() => setError(null)}>닫기</button>
+          </div>
+        )}
+        <div className="titlerow">
+          <div>
+            <h1 className="crumbs">{query ? <span className="here">‘{query}’</span> : crumbs}</h1>
+            <p className="summary num">{summary}</p>
+          </div>
+          <div className="actions">
+            <button className="btn" type="button" onClick={refresh}>{ICON.refresh}새로고침</button>
+          </div>
+        </div>
+        <div className="split">
+          <section className="list" aria-label="파일 목록">
+            <table>
+              <colgroup><col /><col className="c-size" /><col className="c-date" /></colgroup>
+              <thead><tr>{head('name', '이름')}{head('size', '크기', true)}{head('lastModified', '수정일', true)}</tr></thead>
+              <tbody>{rows}</tbody>
+            </table>
+          </section>
+          <aside className="detail" aria-label="선택한 항목">
+            {view === 'ok' && (
+              <DetailPanel
+                bucket={bucket}
+                entry={selectedEntry}
+                searching={query !== ''}
+                onOpenFolder={enter}
+                onRename={() => { if (selectedEntry) setDialog({ kind: 'rename', entry: selectedEntry }); }}
+                onDelete={() => { if (selectedEntry) setDialog({ kind: 'delete', entry: selectedEntry }); }}
+                onBack={() => setShowDetail(false)}
+                onToast={showToast}
+              />
+            )}
+          </aside>
+        </div>
+      </main>
+
+      {dialog?.kind === 'rename' && (
+        <RenameDialog bucket={bucket} items={items} entry={dialog.entry} onClose={() => setDialog(null)}
+          onDone={(to, moved) => {
+            setDialog(null);
+            showToast(`이름을 바꿨습니다: 객체 ${moved}개`);
+            setSelected(to);
+            if (!query) setPrefix(parentOf(to));
+            refresh();
+          }} />
+      )}
+      {dialog?.kind === 'delete' && (
+        <DeleteDialog bucket={bucket} entry={dialog.entry} onClose={() => setDialog(null)}
+          onDone={removed => {
+            setDialog(null);
+            showToast(`삭제했습니다: 객체 ${removed}개`);
+            setSelected(null);
+            setShowDetail(false);
+            refresh();
+          }} />
+      )}
+
+      <div className={toast.show ? 'toast show' : 'toast'} role="status">{toast.text}</div>
+    </div>
+  );
+}
+
+// 처음 실행(토큰 없음)과 만료가 같은 배너. 링크는 사용자가 누르므로 팝업 차단에 걸리지 않는다.
+function LoginBanner({ onLoggedIn }: { onLoggedIn(): void }) {
+  const [phase, setPhase] = useState<'idle' | 'starting' | 'waiting'>('idle');
+  const [code, setCode] = useState<{ userCode: string; verificationUriComplete: string } | null>(null);
+  const [message, setMessage] = useState<string | null>(null);
+
+  async function login() {
+    setPhase('starting');
+    setMessage(null);
+    const started = await startLoginAction();
+    if (!started.ok) {
+      setMessage(started.message);
+      setPhase('idle');
+      return;
+    }
+    setCode(started.data);
+    setPhase('waiting');
+    const done = await finishLoginAction();
+    if (done.ok) return onLoggedIn();
+    setMessage(done.message);
+    setCode(null);
+    setPhase('idle');
+  }
+
+  return (
+    <div className="banner" role="alert">
+      {ICON.warning}
+      {phase === 'waiting' && code ? (
+        <>
+          <p>브라우저에서 로그인을 마치세요. 확인 코드 <code>{code.userCode}</code></p>
+          <a className="btn" href={code.verificationUriComplete} target="_blank" rel="noreferrer">브라우저에서 열기</a>
+        </>
+      ) : (
+        <>
+          <p>{message ?? 'AWS 로그인이 없거나 만료됐습니다.'}</p>
+          <button className="btn" type="button" onClick={login} disabled={phase === 'starting'}>로그인</button>
+        </>
+      )}
+    </div>
+  );
+}

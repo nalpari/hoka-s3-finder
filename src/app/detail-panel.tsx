@@ -1,0 +1,115 @@
+'use client';
+
+import { useEffect, useState, type ReactNode } from 'react';
+import type { Bucket } from '@/lib/buckets';
+import { MAX_FOLDER_OBJECTS } from '@/lib/s3-ops';
+import { fmtDate, fmtSize, parentOf, previewKind, type Entry } from '@/lib/view';
+import { getPreview, type Preview } from './actions';
+
+type Props = {
+  bucket: Bucket;
+  entry: Entry | null;
+  searching: boolean;
+  onOpenFolder(key: string): void;
+  onRename(): void;
+  onDelete(): void;
+  onBack(): void;
+  onToast(msg: string): void;
+};
+
+export function DetailPanel({ bucket, entry, searching, onOpenFolder, onRename, onDelete, onBack, onToast }: Props) {
+  const back = <button className="btn ghost back" type="button" onClick={onBack}>← 목록</button>;
+  if (!entry) {
+    return <>{back}<p className="note"><strong>항목을 고르세요.</strong> 파일을 누르면 미리보기와 key 가 여기에 나옵니다. 폴더는 한 번 눌러 고르고, 두 번 누르면 들어갑니다.</p></>;
+  }
+
+  const copy = (text: string, msg: string) => {
+    navigator.clipboard?.writeText(text).catch(() => {});
+    onToast(msg);
+  };
+  const writeBlock = !bucket.writable
+    ? <p className="note"><strong>읽기 전용 버킷</strong>입니다. 배치가 읽어 가는 연동 데이터라 이 도구에서는 이름 바꾸기와 삭제를 막아 두었습니다.</p>
+    : entry.kind === 'folder' && entry.count > MAX_FOLDER_OBJECTS
+      ? <p className="note"><strong>{entry.count.toLocaleString()}개</strong>가 들어 있어 한 번에 다룰 수 있는 1,000개를 넘습니다. 하위 폴더로 나눠서 작업하세요.</p>
+      : <div className="danger-zone"><button className="btn" type="button" onClick={onRename}>이름 바꾸기</button><button className="btn danger" type="button" onClick={onDelete}>삭제</button></div>;
+
+  if (entry.kind === 'folder') {
+    return (
+      <>
+        {back}
+        <div><h2>{entry.name}/</h2><p className="kind">폴더</p></div>
+        <dl className="meta">
+          <dt>들어 있는 객체</dt><dd className="num">{entry.count.toLocaleString()}개</dd>
+          <dt>합계 크기</dt><dd className="num">{fmtSize(entry.size)}</dd>
+          <dt>전체 경로</dt><dd className="mono">{entry.key}</dd>
+        </dl>
+        <div className="row-actions">
+          <button className="btn primary" type="button" onClick={() => onOpenFolder(entry.key)}>폴더 열기</button>
+          <button className="btn" type="button" onClick={() => copy(entry.key, '경로를 복사했습니다')}>경로 복사</button>
+        </div>
+        {writeBlock}
+      </>
+    );
+  }
+
+  // key가 바뀌면 미리보기 상태를 새로 시작한다.
+  return <FileDetail key={entry.key} bucket={bucket} entry={entry} searching={searching} back={back} writeBlock={writeBlock} copy={copy} />;
+}
+
+function FileDetail({ bucket, entry, searching, back, writeBlock, copy }: {
+  bucket: Bucket; entry: Entry; searching: boolean; back: ReactNode; writeBlock: ReactNode;
+  copy(text: string, msg: string): void;
+}) {
+  const [preview, setPreview] = useState<Preview | null>(null);
+  const [failed, setFailed] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    getPreview(bucket.name, entry.key).then(r => {
+      if (cancelled) return;
+      if (r.ok) setPreview(r.data);
+      else setFailed(r.message);
+    });
+    return () => { cancelled = true; };
+  }, [bucket.name, entry.key]);
+
+  const kind = previewKind(entry.key);
+  const ext = entry.name.match(/\.([^.]+)$/)?.[1].toUpperCase();
+  let box: ReactNode;
+  if (failed) box = <div className="preview none">{failed}</div>;
+  else if (!preview) box = <div className="preview none">미리보기를 불러오는 중…</div>;
+  else if (kind === 'image') {
+    box = (
+      <div>
+        {/* eslint-disable-next-line @next/next/no-img-element -- 5분짜리 presigned S3 URL이라 next/image 최적화를 쓸 수 없다 */}
+        <div className="preview"><img src={preview.url} alt={`${entry.name} 미리보기`} /></div>
+        <p className="preview-note">미리보기 링크는 5분 뒤 만료됩니다.</p>
+      </div>
+    );
+  } else if (kind === 'text') box = <div className="preview text"><pre>{preview.text}</pre></div>;
+  else box = <div className="preview none">{ext ?? '이 형식'} 파일은 미리 볼 수 없습니다. 내려받아 여세요.</div>;
+
+  return (
+    <>
+      {back}
+      <div><h2>{entry.name}</h2><p className="kind">{searching ? parentOf(entry.key) : ''}</p></div>
+      {box}
+      <div className="row-actions">
+        {preview
+          ? <a className="btn primary wide" href={preview.downloadUrl}>내려받기</a>
+          : <button className="btn primary wide" type="button" disabled>내려받기</button>}
+        <button className={bucket.publicBaseUrl ? 'btn' : 'btn wide'} type="button" onClick={() => copy(entry.key, 'key 를 복사했습니다')}>key 복사</button>
+        {bucket.publicBaseUrl && (
+          <button className="btn" type="button" onClick={() => copy(`${bucket.publicBaseUrl}/${entry.key}`, '공개 URL 을 복사했습니다')}>공개 URL 복사</button>
+        )}
+      </div>
+      {writeBlock}
+      <dl className="meta">
+        <dt>크기</dt><dd className="num">{fmtSize(entry.size)} <span className="muted">({entry.size.toLocaleString()} B)</span></dd>
+        <dt>형식</dt><dd>{preview?.contentType ?? '—'}</dd>
+        <dt>수정일</dt><dd className="num">{fmtDate(entry.lastModified)}</dd>
+        <dt>key</dt><dd className="mono">{entry.key}</dd>
+      </dl>
+    </>
+  );
+}
