@@ -2,15 +2,18 @@ name: Release
 
 # release 브랜치의 병합 커밋에 v<package.json version> 태그를 푸시하면
 # 윈도우(x64)·맥(arm64) 데스크톱 앱을 빌드해 GitHub Releases에 올린다.
+# 수동 실행(workflow_dispatch)은 빌드까지만 하고 artifact로 남긴다(태그·Release 없음).
 on:
   push:
     tags: ['v*']
+  workflow_dispatch:
 
 permissions:
   contents: write
 
 jobs:
   check:
+    if: startsWith(github.ref, 'refs/tags/')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -30,6 +33,8 @@ jobs:
 
   build:
     needs: check
+    # 수동 실행이면 check가 건너뛰어지므로, 실패만 아니면 빌드한다.
+    if: ${{ !failure() && !cancelled() }}
     strategy:
       matrix:
         os: [windows-latest, macos-latest] # macos-latest는 arm64 러너
@@ -60,6 +65,7 @@ jobs:
 
   publish:
     needs: build
+    if: startsWith(github.ref, 'refs/tags/')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v8
