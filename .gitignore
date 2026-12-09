@@ -43,3 +43,7 @@ next-env.d.ts
 
 # claude code: okf 동기화 훅의 세션 임시 파일
 .claude/.okf-pending
+
+# tauri
+/src-tauri/target
+/src-tauri/gen

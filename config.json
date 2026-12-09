@@ -1,0 +1,13 @@
+{
+  "sso": {
+    "startUrl": "https://identitycenter.amazonaws.com/ssoins-72309d783190510b",
+    "region": "ap-northeast-2",
+    "accountId": "874927897637",
+    "roleName": "3Top-CustomAccess"
+  },
+  "region": "ap-northeast-2",
+  "buckets": [
+    { "name": "hoka-qd-contents", "writable": true, "publicBaseUrl": "https://hoka-qd-contents.innoplecloud.net" },
+    { "name": "hoka-qd-interface-data" }
+  ]
+}
