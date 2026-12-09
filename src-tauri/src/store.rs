@@ -1,0 +1,223 @@
+use async_trait::async_trait;
+use aws_sdk_s3::primitives::DateTime;
+use aws_sdk_s3::types::{Delete, ObjectIdentifier};
+use aws_sdk_s3::Client;
+
+use crate::errors::AppError;
+use crate::ops::{S3Item, Store};
+
+pub struct S3Store {
+  pub client: Client,
+}
+
+// JS encodeURIComponent와 같은 집합: 영숫자와 -_.!~*'() 만 그대로.
+fn encode_component(s: &str) -> String {
+  let mut out = String::new();
+  for b in s.bytes() {
+    if b.is_ascii_alphanumeric() || b"-_.!~*'()".contains(&b) {
+      out.push(b as char);
+    } else {
+      out.push_str(&format!("%{b:02X}"));
+    }
+  }
+  out
+}
+
+pub fn copy_source(bucket: &str, key: &str) -> String {
+  let path: Vec<String> = key.split('/').map(encode_component).collect();
+  format!("{bucket}/{}", path.join("/"))
+}
+
+// JS toISOString()과 같은 꼴: YYYY-MM-DDTHH:MM:SS.mmmZ
+pub fn iso_millis(dt: &DateTime) -> String {
+  let secs = dt.secs();
+  let millis = dt.subsec_nanos() / 1_000_000;
+  let (days, rem) = (secs.div_euclid(86_400), secs.rem_euclid(86_400));
+  // days → 민간 날짜 (Howard Hinnant의 civil_from_days)
+  let z = days + 719_468;
+  let era = z.div_euclid(146_097);
+  let doe = z.rem_euclid(146_097);
+  let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+  let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+  let mp = (5 * doy + 2) / 153;
+  let d = doy - (153 * mp + 2) / 5 + 1;
+  let m = if mp < 10 { mp + 3 } else { mp - 9 };
+  let y = yoe + era * 400 + i64::from(m <= 2);
+  format!("{y:04}-{m:02}-{d:02}T{:02}:{:02}:{:02}.{millis:03}Z", rem / 3600, rem % 3600 / 60, rem % 60)
+}
+
+#[async_trait]
+impl Store for S3Store {
+  async fn list(&self, bucket: &str, prefix: &str) -> Result<Vec<S3Item>, AppError> {
+    let mut items = Vec::new();
+    let mut token: Option<String> = None;
+    loop {
+      let res = self.client.list_objects_v2().bucket(bucket).prefix(prefix).set_continuation_token(token).send().await?;
+      for o in res.contents() {
+        items.push(S3Item {
+          key: o.key().unwrap_or_default().to_string(),
+          size: o.size().unwrap_or(0),
+          last_modified: o.last_modified().map(iso_millis).unwrap_or_default(),
+        });
+      }
+      token = if res.is_truncated() == Some(true) { res.next_continuation_token().map(str::to_string) } else { None };
+      if token.is_none() {
+        return Ok(items);
+      }
+    }
+  }
+
+  async fn exists(&self, bucket: &str, key: &str) -> Result<bool, AppError> {
+    match self.client.head_object().bucket(bucket).key(key).send().await {
+      Ok(_) => Ok(true),
+      Err(e) => {
+        let not_found = e.as_service_error().is_some_and(|s| s.is_not_found())
+          || e.raw_response().is_some_and(|r| r.status().as_u16() == 404);
+        if not_found { Ok(false) } else { Err(e.into()) }
+      }
+    }
+  }
+
+  async fn copy(&self, bucket: &str, from: &str, to: &str) -> Result<(), AppError> {
+    self.client.copy_object().bucket(bucket).key(to).copy_source(copy_source(bucket, from)).send().await?;
+    Ok(())
+  }
+
+  async fn remove(&self, bucket: &str, keys: &[String]) -> Result<(), AppError> {
+    let mut failed: Vec<(String, String)> = Vec::new();
+    for chunk in keys.chunks(1000) {
+      let objects = chunk
+        .iter()
+        .map(|k| ObjectIdentifier::builder().key(k).build().map_err(|e| AppError::Op(e.to_string())))
+        .collect::<Result<Vec<_>, _>>()?;
+      let delete = Delete::builder().set_objects(Some(objects)).quiet(true).build().map_err(|e| AppError::Op(e.to_string()))?;
+      let res = self.client.delete_objects().bucket(bucket).delete(delete).send().await?;
+      for e in res.errors() {
+        failed.push((e.key().unwrap_or_default().to_string(), e.code().unwrap_or_default().to_string()));
+      }
+    }
+    match failed.first() {
+      None => Ok(()),
+      Some((_, code)) => Err(AppError::Remove { code: code.clone(), keys: failed.iter().map(|(k, _)| k.clone()).collect() }),
+    }
+  }
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+  use aws_sdk_s3::error::ErrorMetadata;
+  use aws_sdk_s3::operation::copy_object::CopyObjectOutput;
+  use aws_sdk_s3::operation::delete_objects::DeleteObjectsOutput;
+  use aws_sdk_s3::operation::head_object::{HeadObjectError, HeadObjectOutput};
+  use aws_sdk_s3::operation::list_objects_v2::ListObjectsV2Output;
+  use aws_sdk_s3::types::{error::NotFound, Error as DelError, Object};
+  use aws_smithy_mocks::{mock, mock_client, RuleMode};
+  use std::sync::{Arc, Mutex};
+
+  fn store(client: Client) -> S3Store {
+    S3Store { client }
+  }
+  fn obj(key: &str, size: i64) -> Object {
+    Object::builder().key(key).size(size).last_modified(DateTime::from_secs(0)).build()
+  }
+
+  #[test]
+  fn copy_source_encodes_each_segment() {
+    assert_eq!(copy_source("b", "가 나/x+y.png"), "b/%EA%B0%80%20%EB%82%98/x%2By.png");
+  }
+
+  #[test]
+  fn iso_millis_matches_to_iso_string() {
+    assert_eq!(iso_millis(&DateTime::from_secs(0)), "1970-01-01T00:00:00.000Z");
+    assert_eq!(iso_millis(&DateTime::from_millis(1_796_083_200_123)), "2026-12-01T00:00:00.123Z");
+    assert_eq!(iso_millis(&DateTime::from_millis(951_782_400_000)), "2000-02-29T00:00:00.000Z");
+    assert_eq!(iso_millis(&DateTime::from_millis(-1)), "1969-12-31T23:59:59.999Z");
+  }
+
+  #[tokio::test]
+  async fn list_follows_continuation_token() {
+    let tokens: Arc<Mutex<Vec<Option<String>>>> = Arc::default();
+    let seen = tokens.clone();
+    let first = mock!(Client::list_objects_v2)
+      .match_requests(move |r| {
+        seen.lock().unwrap().push(r.continuation_token().map(str::to_string));
+        r.continuation_token().is_none() && r.prefix() == Some("p/")
+      })
+      .then_output(|| ListObjectsV2Output::builder().contents(obj("a", 1)).is_truncated(true).next_continuation_token("t").build());
+    let second = mock!(Client::list_objects_v2)
+      .match_requests(|r| r.continuation_token() == Some("t"))
+      .then_output(|| ListObjectsV2Output::builder().contents(obj("b", 2)).is_truncated(false).build());
+    let client = mock_client!(aws_sdk_s3, RuleMode::MatchAny, [&first, &second]);
+    let items = store(client).list("bk", "p/").await.unwrap();
+    assert_eq!(
+      items,
+      vec![
+        S3Item { key: "a".into(), size: 1, last_modified: "1970-01-01T00:00:00.000Z".into() },
+        S3Item { key: "b".into(), size: 2, last_modified: "1970-01-01T00:00:00.000Z".into() },
+      ]
+    );
+    assert_eq!(tokens.lock().unwrap()[1], Some("t".to_string()));
+    assert_eq!((first.num_calls(), second.num_calls()), (1, 1));
+  }
+
+  #[tokio::test]
+  async fn remove_reports_all_failed_keys() {
+    let rule = mock!(Client::delete_objects).then_output(|| {
+      DeleteObjectsOutput::builder()
+        .errors(DelError::builder().key("a").code("AccessDenied").build())
+        .errors(DelError::builder().key("b").code("AccessDenied").build())
+        .build()
+    });
+    let client = mock_client!(aws_sdk_s3, [&rule]);
+    match store(client).remove("bk", &["a".into(), "b".into(), "c".into()]).await {
+      Err(AppError::Remove { keys, code }) => assert_eq!((keys, code.as_str()), (vec!["a".to_string(), "b".to_string()], "AccessDenied")),
+      other => panic!("{other:?}"),
+    }
+  }
+
+  #[tokio::test]
+  async fn remove_sends_in_chunks_of_1000() {
+    let sizes: Arc<Mutex<Vec<usize>>> = Arc::default();
+    let seen = sizes.clone();
+    let rule = mock!(Client::delete_objects)
+      .match_requests(move |r| {
+        seen.lock().unwrap().push(r.delete().unwrap().objects().len());
+        true
+      })
+      .sequence()
+      .output(|| DeleteObjectsOutput::builder().build())
+      .times(2)
+      .build();
+    let client = mock_client!(aws_sdk_s3, [&rule]);
+    let keys: Vec<String> = (0..1001).map(|i| format!("k{i}")).collect();
+    store(client).remove("bk", &keys).await.unwrap();
+    assert_eq!(*sizes.lock().unwrap(), vec![1000, 1]);
+  }
+
+  #[tokio::test]
+  async fn exists_false_on_not_found_else_error() {
+    let ok = mock!(Client::head_object).then_output(|| HeadObjectOutput::builder().build());
+    assert!(store(mock_client!(aws_sdk_s3, [&ok])).exists("bk", "a").await.unwrap());
+
+    let nf = mock!(Client::head_object).then_error(|| HeadObjectError::NotFound(NotFound::builder().build()));
+    assert!(!store(mock_client!(aws_sdk_s3, [&nf])).exists("bk", "a").await.unwrap());
+
+    let denied = mock!(Client::head_object)
+      .then_error(|| HeadObjectError::generic(ErrorMetadata::builder().code("AccessDenied").message("no").build()));
+    match store(mock_client!(aws_sdk_s3, [&denied])).exists("bk", "a").await {
+      Err(AppError::Aws { name, .. }) => assert_eq!(name, "AccessDenied"),
+      other => panic!("{other:?}"),
+    }
+  }
+
+  #[tokio::test]
+  async fn copy_uses_encoded_source() {
+    let rule = mock!(Client::copy_object)
+      .match_requests(|r| r.bucket() == Some("bk") && r.key() == Some("z/1") && r.copy_source() == Some("bk/a%20b/1"))
+      .then_output(|| CopyObjectOutput::builder().build());
+    let client = mock_client!(aws_sdk_s3, [&rule]);
+    store(client).copy("bk", "a b/1", "z/1").await.unwrap();
+    assert_eq!(rule.num_calls(), 1);
+  }
+}

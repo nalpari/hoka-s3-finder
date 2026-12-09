@@ -1,0 +1,323 @@
+use std::collections::HashSet;
+
+use async_trait::async_trait;
+use serde::Serialize;
+
+use crate::config::Bucket;
+use crate::errors::AppError;
+
+pub const MAX_FOLDER_OBJECTS: usize = 1000;
+
+#[derive(Serialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct S3Item {
+  pub key: String,
+  pub size: i64,
+  pub last_modified: String, // ISO 문자열
+}
+
+#[async_trait]
+pub trait Store: Send + Sync {
+  /// 접두어 아래 전부(페이지 끝까지)
+  async fn list(&self, bucket: &str, prefix: &str) -> Result<Vec<S3Item>, AppError>;
+  async fn exists(&self, bucket: &str, key: &str) -> Result<bool, AppError>;
+  async fn copy(&self, bucket: &str, from: &str, to: &str) -> Result<(), AppError>;
+  /// 하나라도 실패하면 AppError::Remove
+  async fn remove(&self, bucket: &str, keys: &[String]) -> Result<(), AppError>;
+}
+
+fn op<T>(message: String) -> Result<T, AppError> {
+  Err(AppError::Op(message))
+}
+
+fn is_folder(key: &str) -> bool {
+  key.ends_with('/')
+}
+
+// TS의 reason(e): 오류를 메시지 문장으로.
+fn reason(e: &AppError) -> String {
+  match e {
+    AppError::Op(m) => m.clone(),
+    AppError::Aws { message, .. } => message.clone(),
+    AppError::Remove { keys, code } => format!("{}개를 지우지 못했습니다 ({code}): {}", keys.len(), keys.join(", ")),
+    AppError::LoginRequired => "AWS 로그인이 없거나 만료됐습니다. 로그인을 누르세요".to_string(),
+  }
+}
+
+fn assert_writable(bucket: &Bucket) -> Result<(), AppError> {
+  if !bucket.writable {
+    return op(format!("읽기 전용 버킷입니다: {}", bucket.name));
+  }
+  Ok(())
+}
+
+async fn folder_items(store: &dyn Store, bucket: &Bucket, prefix: &str) -> Result<Vec<S3Item>, AppError> {
+  let items = store.list(&bucket.name, prefix).await?;
+  if items.is_empty() {
+    return op(format!("비어 있거나 없는 폴더입니다: {prefix}"));
+  }
+  if items.len() > MAX_FOLDER_OBJECTS {
+    return op(format!("폴더 안 객체가 1,000개를 넘습니다 ({}개): {prefix}", items.len()));
+  }
+  Ok(items)
+}
+
+// 순서가 안전장치다: 검사 → 전부 복사 → 원본 삭제.
+pub async fn rename_entry(store: &dyn Store, bucket: &Bucket, from: &str, to: &str) -> Result<usize, AppError> {
+  assert_writable(bucket)?;
+  if to.is_empty() || to.starts_with('/') {
+    return op(format!("잘못된 대상 key입니다: {to}"));
+  }
+  if to == from {
+    return op("바뀐 이름이 없습니다".into());
+  }
+  if is_folder(from) != is_folder(to) {
+    return op("파일과 폴더는 서로 바꿀 수 없습니다 (끝의 / 확인)".into());
+  }
+  if is_folder(from) && to.starts_with(from) {
+    return op(format!("폴더를 자기 안으로 옮길 수 없습니다: {from} → {to}"));
+  }
+
+  let pairs: Vec<(String, String)> = if is_folder(from) {
+    let sources = folder_items(store, bucket, from).await?;
+    let pairs: Vec<(String, String)> =
+      sources.iter().map(|i| (i.key.clone(), format!("{to}{}", &i.key[from.len()..]))).collect();
+    let existing: HashSet<String> = store.list(&bucket.name, to).await?.into_iter().map(|i| i.key).collect();
+    if let Some((_, t)) = pairs.iter().find(|(_, t)| existing.contains(t)) {
+      return op(format!("이미 있는 key입니다: {t}"));
+    }
+    pairs
+  } else {
+    if !store.exists(&bucket.name, from).await? {
+      return op(format!("없는 key입니다: {from}"));
+    }
+    if store.exists(&bucket.name, to).await? {
+      return op(format!("이미 있는 key입니다: {to}"));
+    }
+    vec![(from.to_string(), to.to_string())]
+  };
+
+  // shortcut: 순차 복사라 1,000개면 수십 초, 느리면 동시 실행 수를 제한해 병렬화
+  let mut made: Vec<String> = Vec::new();
+  for (source, target) in &pairs {
+    if let Err(e) = store.copy(&bucket.name, source, target).await {
+      if !made.is_empty() {
+        if let Err(cleanup) = store.remove(&bucket.name, &made).await {
+          return op(format!("복사 실패: {source} ({}). 복사본 정리에도 실패했습니다: {}", reason(&e), reason(&cleanup)));
+        }
+      }
+      return op(format!("복사 실패: {source} ({}). 만든 복사본 {}개를 지웠고 원본은 그대로입니다", reason(&e), made.len()));
+    }
+    made.push(target.clone());
+  }
+
+  // 원본 삭제가 실패해도 복사본은 지우지 않는다. 새 위치는 이미 완전하다.
+  let sources: Vec<String> = pairs.iter().map(|(s, _)| s.clone()).collect();
+  if let Err(e) = store.remove(&bucket.name, &sources).await {
+    let (count, detail) = match &e {
+      AppError::Remove { keys, .. } => (format!("{}개를", keys.len()), keys.join(", ")),
+      other => ("일부를".to_string(), reason(other)),
+    };
+    return op(format!(
+      "이름 바꾸기는 끝났지만 원본 {count} 지우지 못했습니다. 원래 위치 {from}을 삭제해 정리하세요: {detail}"
+    ));
+  }
+  Ok(pairs.len())
+}
+
+pub async fn delete_entry(store: &dyn Store, bucket: &Bucket, key: &str) -> Result<usize, AppError> {
+  assert_writable(bucket)?;
+  if is_folder(key) {
+    let keys: Vec<String> = folder_items(store, bucket, key).await?.into_iter().map(|i| i.key).collect();
+    store.remove(&bucket.name, &keys).await?;
+    return Ok(keys.len());
+  }
+  if !store.exists(&bucket.name, key).await? {
+    return op(format!("없는 key입니다: {key}"));
+  }
+  store.remove(&bucket.name, &[key.to_string()]).await?;
+  Ok(1)
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+  use std::collections::BTreeMap;
+  use std::sync::Mutex;
+
+  fn contents() -> Bucket {
+    Bucket { name: "hoka-qd-contents".into(), writable: true, public_base_url: None }
+  }
+  fn readonly() -> Bucket {
+    Bucket { name: "hoka-qd-interface-data".into(), writable: false, public_base_url: None }
+  }
+
+  #[derive(Default)]
+  struct Fake {
+    items: Mutex<BTreeMap<String, S3Item>>,
+    calls: Mutex<Vec<String>>,
+    fail_copy_on: Option<String>,
+    fail_remove_on: Option<String>,
+  }
+
+  fn fake(keys: &[&str]) -> Fake {
+    let f = Fake::default();
+    for k in keys {
+      f.items.lock().unwrap().insert(k.to_string(), S3Item { key: k.to_string(), size: 1, last_modified: "2026-12-01T00:00:00.000Z".into() });
+    }
+    f
+  }
+  fn numbered(n: usize) -> Vec<String> {
+    (0..n).map(|i| format!("a/{i}")).collect()
+  }
+  fn fake_owned(keys: &[String]) -> Fake {
+    fake(&keys.iter().map(String::as_str).collect::<Vec<_>>())
+  }
+
+  impl Fake {
+    fn keys(&self) -> Vec<String> {
+      self.items.lock().unwrap().keys().cloned().collect()
+    }
+    fn calls(&self) -> Vec<String> {
+      self.calls.lock().unwrap().clone()
+    }
+    fn log(&self, s: String) {
+      self.calls.lock().unwrap().push(s);
+    }
+  }
+
+  #[async_trait]
+  impl Store for Fake {
+    async fn list(&self, _b: &str, prefix: &str) -> Result<Vec<S3Item>, AppError> {
+      self.log(format!("list {prefix}"));
+      Ok(self.items.lock().unwrap().values().filter(|i| i.key.starts_with(prefix)).cloned().collect())
+    }
+    async fn exists(&self, _b: &str, key: &str) -> Result<bool, AppError> {
+      self.log(format!("exists {key}"));
+      Ok(self.items.lock().unwrap().contains_key(key))
+    }
+    async fn copy(&self, _b: &str, from: &str, to: &str) -> Result<(), AppError> {
+      self.log(format!("copy {from} {to}"));
+      if self.fail_copy_on.as_deref() == Some(from) {
+        return Err(AppError::Op(format!("copy failed: {from}")));
+      }
+      let mut items = self.items.lock().unwrap();
+      let Some(src) = items.get(from).cloned() else {
+        return Err(AppError::Op(format!("no such key: {from}")));
+      };
+      items.insert(to.to_string(), S3Item { key: to.to_string(), ..src });
+      Ok(())
+    }
+    async fn remove(&self, _b: &str, keys: &[String]) -> Result<(), AppError> {
+      self.log(format!("remove {}", keys.join(",")));
+      let mut failed = Vec::new();
+      let mut items = self.items.lock().unwrap();
+      for k in keys {
+        if self.fail_remove_on.as_deref() == Some(k.as_str()) {
+          failed.push(k.clone());
+        } else {
+          items.remove(k);
+        }
+      }
+      if failed.is_empty() { Ok(()) } else { Err(AppError::Remove { keys: failed, code: "AccessDenied".into() }) }
+    }
+  }
+
+  fn is_op<T: std::fmt::Debug>(r: Result<T, AppError>) -> bool {
+    matches!(r, Err(AppError::Op(_)))
+  }
+
+  #[tokio::test]
+  async fn file_rename_copies_then_removes_source() {
+    let s = fake(&["a/x.png"]);
+    assert_eq!(rename_entry(&s, &contents(), "a/x.png", "b/y.png").await.unwrap(), 1);
+    assert_eq!(s.keys(), ["b/y.png"]);
+  }
+  #[tokio::test]
+  async fn folder_rename_copies_all_before_removing_source() {
+    let s = fake(&["a/1", "a/2", "a/c/3"]);
+    assert_eq!(rename_entry(&s, &contents(), "a/", "z/").await.unwrap(), 3);
+    assert_eq!(s.keys(), ["z/1", "z/2", "z/c/3"]);
+    let calls = s.calls();
+    let first_remove = calls.iter().position(|c| c.starts_with("remove")).unwrap();
+    assert_eq!(calls[..first_remove].iter().filter(|c| c.starts_with("copy")).count(), 3);
+  }
+  #[tokio::test]
+  async fn copy_failure_removes_only_made_copies() {
+    let mut s = fake(&["a/1", "a/2", "a/3"]);
+    s.fail_copy_on = Some("a/3".into());
+    assert!(is_op(rename_entry(&s, &contents(), "a/", "z/").await));
+    assert_eq!(s.keys(), ["a/1", "a/2", "a/3"]);
+  }
+  #[tokio::test]
+  async fn existing_target_rejected_for_file() {
+    let s = fake(&["a/x", "b/x"]);
+    assert!(is_op(rename_entry(&s, &contents(), "a/x", "b/x").await));
+    assert_eq!(s.keys(), ["a/x", "b/x"]);
+  }
+  #[tokio::test]
+  async fn any_clash_in_target_folder_rejected() {
+    let s = fake(&["a/1", "a/2", "z/2"]);
+    assert!(is_op(rename_entry(&s, &contents(), "a/", "z/").await));
+    assert_eq!(s.calls().iter().filter(|c| c.starts_with("copy")).count(), 0);
+  }
+  #[tokio::test]
+  async fn folder_into_itself_rejected() {
+    assert!(is_op(rename_entry(&fake(&["a/1"]), &contents(), "a/", "a/b/").await));
+  }
+  #[tokio::test]
+  async fn invalid_targets_rejected() {
+    for (from, to) in [("a/x", "a/x"), ("a/x", ""), ("a/x", "/b"), ("a/x", "b/"), ("a/", "b")] {
+      assert!(is_op(rename_entry(&fake(&["a/x"]), &contents(), from, to).await), "{from} -> {to}");
+    }
+  }
+  #[tokio::test]
+  async fn folders_over_1000_rejected_for_rename_and_delete() {
+    let keys = numbered(1001);
+    assert!(is_op(rename_entry(&fake_owned(&keys), &contents(), "a/", "z/").await));
+    assert!(is_op(delete_entry(&fake_owned(&keys), &contents(), "a/").await));
+  }
+  #[tokio::test]
+  async fn folder_of_1000_allowed() {
+    assert_eq!(delete_entry(&fake_owned(&numbered(1000)), &contents(), "a/").await.unwrap(), 1000);
+  }
+  #[tokio::test]
+  async fn readonly_bucket_never_touches_store() {
+    let s = fake(&["a/x"]);
+    assert!(is_op(rename_entry(&s, &readonly(), "a/x", "b/x").await));
+    assert!(is_op(delete_entry(&s, &readonly(), "a/x").await));
+    assert!(s.calls().is_empty());
+  }
+  #[tokio::test]
+  async fn folder_delete_only_under_prefix() {
+    let s = fake(&["a/1", "a/2", "ab/3"]);
+    assert_eq!(delete_entry(&s, &contents(), "a/").await.unwrap(), 2);
+    assert_eq!(s.keys(), ["ab/3"]);
+  }
+  #[tokio::test]
+  async fn missing_file_or_empty_folder_delete_is_op_error() {
+    assert!(is_op(delete_entry(&fake(&[]), &contents(), "a/x").await));
+    assert!(is_op(delete_entry(&fake(&[]), &contents(), "a/").await));
+  }
+  #[tokio::test]
+  async fn partial_source_delete_failure_keeps_copies_and_reports_remaining() {
+    let mut s = fake(&["a/1", "a/2"]);
+    s.fail_remove_on = Some("a/2".into());
+    match rename_entry(&s, &contents(), "a/", "z/").await {
+      Err(AppError::Op(m)) => {
+        assert!(m.contains("원본 1개를 지우지 못했습니다"), "{m}");
+        assert!(m.contains("a/2"), "{m}");
+      }
+      other => panic!("{other:?}"),
+    }
+    assert_eq!(s.keys(), ["a/2", "z/1", "z/2"]);
+  }
+  #[tokio::test]
+  async fn folder_marker_objects_move_and_delete_and_count() {
+    let s = fake(&["a/", "a/1"]);
+    assert_eq!(rename_entry(&s, &contents(), "a/", "z/").await.unwrap(), 2);
+    assert_eq!(s.keys(), ["z/", "z/1"]);
+    assert_eq!(delete_entry(&s, &contents(), "z/").await.unwrap(), 2);
+    assert!(s.keys().is_empty());
+  }
+}
