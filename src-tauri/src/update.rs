@@ -30,6 +30,14 @@ async fn run(app: &AppHandle) -> tauri_plugin_updater::Result<()> {
     return Ok(());
   }
   // 윈도우는 설치 프로그램을 띄우면서 앱이 스스로 종료되고, 맥은 여기서 다시 시작한다.
-  update.download_and_install(|_, _| {}, || {}).await?;
+  if let Err(e) = update.download_and_install(|_, _| {}, || {}).await {
+    // 사용자가 수락한 뒤의 실패는 로그만으로는 알 수 없으니 창으로 알린다.
+    app
+      .dialog()
+      .message(format!("업데이트를 완료하지 못했습니다. 앱을 다시 열어 재시도해 주세요.\n\n{e}"))
+      .title("업데이트 실패")
+      .show(|_| {});
+    return Err(e);
+  }
   app.restart();
 }

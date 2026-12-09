@@ -30,7 +30,7 @@ ad5fe8399171d9868f379145ab3cf0330fb7c1c8 src-tauri/src/main.rs
 6c4040be64840472769518fced3ff93655ed213f src-tauri/src/ops.rs
 6b539738fa601555de2cdfc74545e8007f156c98 src-tauri/src/sso.rs
 efcac19bbbec5a2d6645bff1ad1ca72a7cf6025b src-tauri/src/store.rs
-510de0294060a7d293619cc406b7f1dc00c8318c src-tauri/src/update.rs
+f4fe9e8482e4a9869bd333ce51e5882792f9a212 src-tauri/src/update.rs
 f67cccb6358e49690b48bf817afbcb064c196138 src-tauri/tauri.conf.json
 f7ac575d622c336f4b49666d3e7a7d7bd113f93c src-tauri/tests/opener_scope.rs
 4ae7704e9e6627fa1d7a253b4c8e0b9ef872da5c src/app/actions.ts
