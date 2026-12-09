@@ -2,6 +2,8 @@
 
 ## 2026-12-09
 
+- **hoka-s3-finder (자동 업데이트 반영)**: [hoka-s3-finder](/projects/hoka-s3-finder.md) 실행 전제에 배포 빌드가 켤 때 GitHub Releases `latest.json`으로 새 버전을 확인하고 물어본 뒤 설치·재시작한다는 점과 서명 검증을 적었다. 버전·배포 규칙은 OKF가 아니라 `docs/superpowers/specs/2026-12-09-auto-update-design.md`에 둔다.
+
 - **hoka-s3-finder (Tauri 전환 반영)**: [hoka-s3-finder](/projects/hoka-s3-finder.md)와 [index](/index.md)의 Electron·127.0.0.1 서버 설명을 Tauri 구조(정적 화면 + Rust 명령)로 바꾸고, 파일 구조를 `src-tauri/src`(ops·store·sso·errors·commands)로, 명령을 `pnpm tauri dev`·`pnpm test:rust`·`pnpm build:app`으로 고쳤다.
 - **hoka-s3-finder (후속 수정 반영)**: [hoka-s3-finder](/projects/hoka-s3-finder.md)의 설정 위치를 `config.json`으로, 현재 상태를 SSO 값 반영 완료·실제 S3 확인과 맥 빌드 남음으로 고치고, 내려받기(저장 대화상자, `.part` 임시 파일 뒤 교체), 버킷 검사가 로그인보다 먼저인 점, 로그인 링크 허용 주소, 개발 전용 `S3_FINDER_DEV_PROFILE`, CSP `style-src` 설정을 적었다.
 - **OKF 동기화 훅 (git 해시 기준으로 변경)**(사용자 요청 2026-12-09): `.claude/hooks/okf-sync.sh`가 Edit 기록 대신 `okf/.synced`(감시 대상 파일별 blob 해시)와 현재 내용을 비교한다. Bash·사람이 고친 변경도 잡고, `hoka-cnp`가 커밋 전에 `status`로 확인한다.

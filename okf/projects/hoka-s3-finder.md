@@ -20,7 +20,10 @@ sources:
     title: Tauri 명령(미리보기·내려받기·로그인)
   - id: tauri-conf
     resource: ../../src-tauri/tauri.conf.json
-    title: Tauri 설정(CSP)
+    title: Tauri 설정(CSP·업데이트 공개 키)
+  - id: update
+    resource: ../../src-tauri/src/update.rs
+    title: 켤 때 업데이트 확인
   - id: s3-ops
     resource: ../../src-tauri/src/ops.rs
     title: 이름 바꾸기·삭제 안전장치
@@ -55,6 +58,7 @@ Tauri 앱(Next 정적 화면 + Rust 명령)의 기능(목록·검색·미리보�
 - SSO 접속 정보·리전·버킷은 루트 `config.json` 한 파일에만 있다. 화면(`src/config.ts`가 읽어 타입을 붙인다)과 Rust(빌드 때 `include_str!`로 넣는다)가 같이 읽는다. 다른 프로젝트용 빌드는 이 파일만 바꿔 다시 빌드한다(앱 안 설정 화면 없음)[^config].
 - "브라우저에서 열기"는 기본 브라우저로 연다. 열 수 있는 주소는 `src-tauri/capabilities/default.json`에서 AWS 로그인 주소(`*.amazonaws.com`, `*.awsapps.com`, `*.app.aws`)로만 제한한다.
 - 개발 빌드(`pnpm tauri dev`)에서만 `S3_FINDER_DEV_PROFILE=<~/.aws 프로필>`을 주면 SSO 대신 그 프로필로 붙는다. 배포 빌드는 이 값을 무시하고 `~/.aws`를 읽지 않는다[^commands].
+- **자동 업데이트**: 배포 빌드는 켤 때 GitHub Releases의 `latest.json`을 보고, 새 버전이 있으면 "업데이트 / 나중에"를 묻는다. 수락하면 받아서 설치하고 다시 시작한다. 업데이트 파일은 Tauri 서명 키로 검증하고(공개 키는 `tauri.conf.json`의 `plugins.updater`), 확인 실패는 앱 사용을 막지 않는다. 개발 빌드는 확인하지 않는다[^update][^tauri-conf].
 
 # 버킷 (HOKA 기본값)
 
@@ -119,5 +123,6 @@ pnpm lint
 [^tauri-conf]: src-tauri/tauri.conf.json
 [^s3-ops]: src-tauri/src/ops.rs
 [^sso]: src-tauri/src/sso.rs
+[^update]: src-tauri/src/update.rs
 [^actions]: src/app/actions.ts
 [^spec]: docs/superpowers/specs/2026-12-04-s3-explorer-design.md
