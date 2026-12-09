@@ -75,12 +75,17 @@ function FileDetail({ bucket, entry, searching, back, writeBlock, copy, onToast 
   }, [bucket.name, entry.key]);
 
   async function download() {
-    const path = await save({ defaultPath: entry.name });
-    if (!path) return;
-    setDownloading(true);
-    const r = await downloadAction(bucket.name, entry.key, path);
-    setDownloading(false);
-    onToast(r.ok ? '내려받았습니다' : r.message);
+    try {
+      const path = await save({ defaultPath: entry.name });
+      if (!path) return;
+      setDownloading(true);
+      const r = await downloadAction(bucket.name, entry.key, path);
+      onToast(r.ok ? '내려받았습니다' : r.message);
+    } catch (e) {
+      onToast(String(e));
+    } finally {
+      setDownloading(false);
+    }
   }
 
   const kind = previewKind(entry.key);

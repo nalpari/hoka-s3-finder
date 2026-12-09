@@ -44,7 +44,7 @@ fn reason(e: &AppError) -> String {
   }
 }
 
-fn assert_writable(bucket: &Bucket) -> Result<(), AppError> {
+pub fn assert_writable(bucket: &Bucket) -> Result<(), AppError> {
   if !bucket.writable {
     return op(format!("읽기 전용 버킷입니다: {}", bucket.name));
   }
@@ -246,6 +246,25 @@ mod tests {
     s.fail_copy_on = Some("a/3".into());
     assert!(is_op(rename_entry(&s, &contents(), "a/", "z/").await));
     assert_eq!(s.keys(), ["a/1", "a/2", "a/3"]);
+  }
+  #[tokio::test]
+  async fn copy_failure_message_counts_removed_copies() {
+    let mut s = fake(&["a/1", "a/2", "a/3"]);
+    s.fail_copy_on = Some("a/3".into());
+    match rename_entry(&s, &contents(), "a/", "z/").await {
+      Err(AppError::Op(m)) => assert_eq!(m, "복사 실패: a/3 (copy failed: a/3). 만든 복사본 2개를 지웠고 원본은 그대로입니다"),
+      other => panic!("{other:?}"),
+    }
+  }
+  #[tokio::test]
+  async fn copy_failure_with_failed_cleanup_says_so() {
+    let mut s = fake(&["a/1", "a/2", "a/3"]);
+    s.fail_copy_on = Some("a/3".into());
+    s.fail_remove_on = Some("z/1".into());
+    match rename_entry(&s, &contents(), "a/", "z/").await {
+      Err(AppError::Op(m)) => assert!(m.contains("복사본 정리에도 실패했습니다"), "{m}"),
+      other => panic!("{other:?}"),
+    }
   }
   #[tokio::test]
   async fn existing_target_rejected_for_file() {

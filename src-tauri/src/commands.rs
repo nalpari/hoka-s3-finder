@@ -65,19 +65,28 @@ pub async fn s3_client(state: &AppState) -> Result<aws_sdk_s3::Client, AppError>
       .await;
     return Ok(aws_sdk_s3::Client::new(&cfg));
   }
-  let c = state.roles.get(state.sso.as_ref(), &token_path(), &CONFIG.sso.account_id, &CONFIG.sso.role_name).await?;
+  let c = state.roles.get(state.sso.as_ref(), &token_path()?, &CONFIG.sso.account_id, &CONFIG.sso.role_name).await?;
   let expiry = UNIX_EPOCH + Duration::from_millis(c.expiration_ms.max(0) as u64);
   let creds = aws_sdk_s3::config::Credentials::new(c.access_key_id, c.secret_access_key, Some(c.session_token), Some(expiry), "sso");
   let conf = aws_sdk_s3::config::Builder::from(&state.s3_config_base).credentials_provider(creds).build();
   Ok(aws_sdk_s3::Client::from_conf(conf))
 }
 
+// 같은 폴더의 임시 파일에 받은 뒤 성공하면 덮어쓴다. 실패해도 원래 있던 파일은 그대로 남는다.
 pub async fn write_stream_to(path: &Path, mut body: impl AsyncRead + Unpin) -> Result<(), AppError> {
-  let io = |e: std::io::Error| AppError::Op(format!("파일을 쓰지 못했습니다: {e}"));
-  let mut file = tokio::fs::File::create(path).await.map_err(io)?;
-  if let Err(e) = tokio::io::copy(&mut body, &mut file).await {
-    drop(file);
-    let _ = tokio::fs::remove_file(path).await;
+  let io = |e: std::io::Error| AppError::Op(format!("내려받기에 실패했습니다: {e}"));
+  let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+  let nanos = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_nanos());
+  let tmp = path.with_file_name(format!("{name}.{nanos}.part"));
+  let mut file = tokio::fs::OpenOptions::new().write(true).create_new(true).open(&tmp).await.map_err(io)?;
+  let copied = tokio::io::copy(&mut body, &mut file).await;
+  drop(file);
+  let done = match copied {
+    Ok(_) => tokio::fs::rename(&tmp, path).await,
+    Err(e) => Err(e),
+  };
+  if let Err(e) = done {
+    let _ = tokio::fs::remove_file(&tmp).await;
     return Err(io(e));
   }
   Ok(())
@@ -95,7 +104,10 @@ pub fn preview_kind(key: &str) -> &'static str {
 
 async fn preview(state: &AppState, bucket: &str, key: &str) -> Result<Value, AppError> {
   let name = get_bucket(bucket)?.name.as_str();
-  let client = s3_client(state).await?;
+  preview_from(&s3_client(state).await?, name, key).await
+}
+
+async fn preview_from(client: &aws_sdk_s3::Client, name: &str, key: &str) -> Result<Value, AppError> {
   let head = client.head_object().bucket(name).key(key).send().await?;
   let url = client.get_object().bucket(name).key(key)
     .presigned(PresigningConfig::expires_in(Duration::from_secs(URL_SECONDS)).map_err(aws_err)?)
@@ -104,7 +116,9 @@ async fn preview(state: &AppState, bucket: &str, key: &str) -> Result<Value, App
     .uri()
     .to_string();
   let kind = preview_kind(key);
-  let text = if kind == "text" {
+  let text = if kind == "text" && head.content_length() == Some(0) {
+    Some(String::new()) // 빈 객체에 Range를 보내면 416
+  } else if kind == "text" {
     let res = client.get_object().bucket(name).key(key).range(format!("bytes=0-{}", TEXT_BYTES - 1)).send().await?;
     let bytes = res.body.collect().await.map_err(aws_err)?.into_bytes();
     Some(String::from_utf8_lossy(&bytes).into_owned())
@@ -130,20 +144,34 @@ async fn store(state: &AppState) -> Result<S3Store, AppError> {
   Ok(S3Store { client: s3_client(state).await? })
 }
 
-pub async fn finish_login_inner(state: &AppState) -> Value {
-  let result = async {
-    let p = state.pending.lock().unwrap().take().ok_or_else(|| AppError::Op("로그인을 다시 시작하세요".into()))?;
-    sso::finish_login(state.sso.as_ref(), &p, &token_path(), |d| tokio::time::sleep(Duration::from_millis(d)), now_ms).await?;
-    state.roles.clear().await;
-    Ok(Value::Null)
-  };
-  respond(result.await, "로그인")
+pub async fn finish_login_inner(state: &AppState, path: &Path) -> Result<Value, AppError> {
+  let p = state.pending.lock().unwrap().take().ok_or_else(|| AppError::Op("로그인을 다시 시작하세요".into()))?;
+  sso::finish_login(state.sso.as_ref(), &p, path, |d| tokio::time::sleep(Duration::from_millis(d)), now_ms).await?;
+  state.roles.clear().await;
+  Ok(Value::Null)
+}
+
+// 버킷 검사를 자격 증명보다 먼저 해서, 로그아웃 상태에서도 버킷 오류가 그대로 보이게 한다.
+async fn list(state: &AppState, bucket: &str) -> Result<Vec<ops::S3Item>, AppError> {
+  let b = get_bucket(bucket)?;
+  store(state).await?.list(&b.name, "").await
+}
+
+async fn rename(state: &AppState, bucket: &str, from: &str, to: &str) -> Result<usize, AppError> {
+  let b = get_bucket(bucket)?;
+  ops::assert_writable(b)?;
+  ops::rename_entry(&store(state).await?, b, from, to).await
+}
+
+async fn delete(state: &AppState, bucket: &str, key: &str) -> Result<usize, AppError> {
+  let b = get_bucket(bucket)?;
+  ops::assert_writable(b)?;
+  ops::delete_entry(&store(state).await?, b, key).await
 }
 
 #[tauri::command]
 pub async fn list_items(state: tauri::State<'_, AppState>, bucket: String) -> Result<Value, ()> {
-  let r = async { store(&state).await?.list(&get_bucket(&bucket)?.name, "").await }.await;
-  Ok(respond(r, "목록"))
+  Ok(respond(list(&state, &bucket).await, "목록"))
 }
 
 #[tauri::command]
@@ -153,14 +181,12 @@ pub async fn get_preview(state: tauri::State<'_, AppState>, bucket: String, key:
 
 #[tauri::command]
 pub async fn rename_entry(state: tauri::State<'_, AppState>, bucket: String, from: String, to: String) -> Result<Value, ()> {
-  let r = async { ops::rename_entry(&store(&state).await?, get_bucket(&bucket)?, &from, &to).await }.await;
-  Ok(respond(r, &format!("이름 바꾸기 {from} → {to}")))
+  Ok(respond(rename(&state, &bucket, &from, &to).await, &format!("이름 바꾸기 {from} → {to}")))
 }
 
 #[tauri::command]
 pub async fn delete_entry(state: tauri::State<'_, AppState>, bucket: String, key: String) -> Result<Value, ()> {
-  let r = async { ops::delete_entry(&store(&state).await?, get_bucket(&bucket)?, &key).await }.await;
-  Ok(respond(r, &format!("삭제 {key}")))
+  Ok(respond(delete(&state, &bucket, &key).await, &format!("삭제 {key}")))
 }
 
 #[tauri::command]
@@ -176,7 +202,8 @@ pub async fn start_login(state: tauri::State<'_, AppState>) -> Result<Value, ()>
 
 #[tauri::command]
 pub async fn finish_login(state: tauri::State<'_, AppState>) -> Result<Value, ()> {
-  Ok(finish_login_inner(&state).await)
+  let r = async { finish_login_inner(&state, &token_path()?).await }.await;
+  Ok(respond(r, "로그인"))
 }
 
 #[tauri::command]
@@ -188,8 +215,13 @@ pub async fn download_object(state: tauri::State<'_, AppState>, bucket: String, 
 mod tests {
   use super::*;
   use crate::sso::{DeviceAuth, RoleCredentials};
+  use aws_sdk_s3::operation::get_object::GetObjectOutput;
+  use aws_sdk_s3::operation::head_object::HeadObjectOutput;
+  use aws_sdk_s3::primitives::ByteStream;
+  use aws_smithy_mocks::{mock, mock_client, RuleMode};
   use std::io;
   use std::pin::Pin;
+  use std::sync::atomic::{AtomicUsize, Ordering};
   use std::task::{Context, Poll};
   use tokio::io::ReadBuf;
 
@@ -223,8 +255,21 @@ mod tests {
   async fn failed_download_removes_partial_file() {
     let dir = tempfile::tempdir().unwrap();
     let p = dir.path().join("x.bin");
+    match write_stream_to(&p, Failing(false)).await {
+      Err(AppError::Op(m)) => assert!(m.starts_with("내려받기에 실패했습니다: "), "{m}"),
+      other => panic!("{other:?}"),
+    }
+    assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
+  }
+
+  #[tokio::test]
+  async fn failed_download_keeps_existing_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let p = dir.path().join("x.bin");
+    std::fs::write(&p, b"old").unwrap();
     assert!(write_stream_to(&p, Failing(false)).await.is_err());
-    assert!(!p.exists());
+    assert_eq!(std::fs::read(&p).unwrap(), b"old");
+    assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
   }
 
   #[tokio::test]
@@ -235,6 +280,16 @@ mod tests {
     assert_eq!(std::fs::read(&p).unwrap(), b"hello world");
   }
 
+  #[tokio::test]
+  async fn download_replaces_existing_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let p = dir.path().join("x.bin");
+    std::fs::write(&p, b"old old old").unwrap();
+    write_stream_to(&p, &b"new"[..]).await.unwrap();
+    assert_eq!(std::fs::read(&p).unwrap(), b"new");
+    assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
+  }
+
   #[test]
   fn preview_kind_matches_view_ts() {
     assert_eq!(preview_kind("a/B.PNG"), "image");
@@ -243,15 +298,111 @@ mod tests {
     assert_eq!(preview_kind("a.d/readme"), "other");
   }
 
+  // presigned()도 mock을 거치므로 Range 없는 get_object 규칙을 따로 둔다. 돌려주는 값: (결과, Range 요청 수)
+  async fn preview_of_size(size: i64) -> (Value, usize) {
+    let head = mock!(aws_sdk_s3::Client::head_object).then_output(move || HeadObjectOutput::builder().content_length(size).build());
+    let presign = mock!(aws_sdk_s3::Client::get_object)
+      .match_requests(|r| r.range().is_none())
+      .then_output(|| GetObjectOutput::builder().build());
+    let ranged = mock!(aws_sdk_s3::Client::get_object)
+      .match_requests(|r| r.range() == Some("bytes=0-102399"))
+      .then_output(|| GetObjectOutput::builder().body(ByteStream::from_static(b"hello")).build());
+    let client = mock_client!(aws_sdk_s3, RuleMode::MatchAny, [&head, &presign, &ranged]);
+    (preview_from(&client, "bk", "a.txt").await.unwrap(), ranged.num_calls())
+  }
+
+  #[tokio::test]
+  async fn text_preview_reads_first_100kb() {
+    let (v, ranged) = preview_of_size(5).await;
+    assert_eq!((v["text"].as_str(), ranged), (Some("hello"), 1));
+  }
+
+  #[tokio::test]
+  async fn empty_text_preview_skips_range_get() {
+    // 빈 객체에 Range를 보내면 S3는 416을 준다.
+    let (v, ranged) = preview_of_size(0).await;
+    assert_eq!((v["text"].as_str(), ranged), (Some(""), 0));
+  }
+
+  fn state(sso: Arc<dyn SsoApi>) -> AppState {
+    AppState { sso, roles: RoleCache::default(), pending: Mutex::new(None), s3_config_base: aws_config::SdkConfig::builder().build() }
+  }
+  fn op_msg<T: std::fmt::Debug>(r: Result<T, AppError>) -> String {
+    match r {
+      Err(AppError::Op(m)) => m,
+      other => panic!("{other:?}"),
+    }
+  }
+  fn pending() -> PendingLogin {
+    PendingLogin {
+      client_id: "c".into(),
+      client_secret: "s".into(),
+      device_code: "d".into(),
+      user_code: "ABCD-EFGH".into(),
+      verification_uri_complete: "https://x/".into(),
+      interval: 5,
+      expires_at_ms: i64::MAX,
+    }
+  }
+
+  // 로그인 없이(NoApi) 버킷 오류가 먼저 나와야 한다.
+  #[tokio::test]
+  async fn bucket_checks_come_before_login() {
+    let s = state(Arc::new(NoApi));
+    assert_eq!(op_msg(list(&s, "nope").await), "알 수 없는 버킷입니다: nope");
+    assert_eq!(op_msg(rename(&s, "nope", "a", "b").await), "알 수 없는 버킷입니다: nope");
+    assert_eq!(op_msg(delete(&s, "nope", "a").await), "알 수 없는 버킷입니다: nope");
+    assert_eq!(op_msg(rename(&s, "hoka-qd-interface-data", "a", "b").await), "읽기 전용 버킷입니다: hoka-qd-interface-data");
+    assert_eq!(op_msg(delete(&s, "hoka-qd-interface-data", "a").await), "읽기 전용 버킷입니다: hoka-qd-interface-data");
+  }
+
   #[tokio::test]
   async fn finish_login_without_start() {
-    let state = AppState {
-      sso: Arc::new(NoApi),
-      roles: RoleCache::default(),
-      pending: Mutex::new(None),
-      s3_config_base: aws_config::SdkConfig::builder().build(),
-    };
-    let v = finish_login_inner(&state).await;
+    let v = respond(finish_login_inner(&state(Arc::new(NoApi)), Path::new("unused")).await, "로그인");
     assert_eq!(v, json!({ "ok": false, "message": "로그인을 다시 시작하세요", "auth": false }));
+  }
+
+  struct LoginApi {
+    token_error: Option<&'static str>,
+    role_calls: AtomicUsize,
+  }
+  #[async_trait::async_trait]
+  impl SsoApi for LoginApi {
+    async fn register_client(&self) -> Result<(String, String), AppError> { unreachable!() }
+    async fn start_device_authorization(&self, _: &str, _: &str, _: &str) -> Result<DeviceAuth, AppError> { unreachable!() }
+    async fn create_token(&self, _: &PendingLogin) -> Result<(String, i64), AppError> {
+      match self.token_error {
+        Some(name) => Err(AppError::Aws { name: name.into(), message: String::new() }),
+        None => Ok(("t".into(), 28800)),
+      }
+    }
+    async fn get_role_credentials(&self, _: &str, _: &str, _: &str) -> Result<RoleCredentials, AppError> {
+      self.role_calls.fetch_add(1, Ordering::SeqCst);
+      Ok(RoleCredentials { access_key_id: "a".into(), secret_access_key: "b".into(), session_token: "c".into(), expiration_ms: i64::MAX / 2 })
+    }
+  }
+
+  #[tokio::test]
+  async fn finish_login_clears_role_cache() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("sso-token.json");
+    let api = Arc::new(LoginApi { token_error: None, role_calls: AtomicUsize::new(0) });
+    let s = state(api.clone());
+    for _ in 0..2 {
+      *s.pending.lock().unwrap() = Some(pending());
+      finish_login_inner(&s, &path).await.unwrap();
+      s.roles.get(api.as_ref(), &path, "1", "r").await.unwrap();
+    }
+    assert_eq!(api.role_calls.load(Ordering::SeqCst), 2);
+  }
+
+  #[tokio::test]
+  async fn failed_finish_login_clears_pending() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("sso-token.json");
+    let s = state(Arc::new(LoginApi { token_error: Some("AccessDeniedException"), role_calls: AtomicUsize::new(0) }));
+    *s.pending.lock().unwrap() = Some(pending());
+    assert_eq!(op_msg(finish_login_inner(&s, &path).await), "브라우저에서 로그인을 거부했습니다");
+    assert_eq!(op_msg(finish_login_inner(&s, &path).await), "로그인을 다시 시작하세요");
   }
 }

@@ -28,7 +28,9 @@ pub struct PendingLogin {
   pub expires_at_ms: i64,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+// Debug는 테스트에서만: 접근 토큰이 로그에 찍히지 않게 한다.
+#[cfg_attr(test, derive(Debug))]
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SsoToken {
   pub access_token: String,
@@ -98,8 +100,9 @@ impl SsoApi for AwsSso {
   }
 }
 
-pub fn token_path() -> PathBuf {
-  dirs::home_dir().unwrap_or_default().join(".hoka-s3-finder").join("sso-token.json")
+pub fn token_path() -> Result<PathBuf, AppError> {
+  let home = dirs::home_dir().ok_or_else(|| AppError::Op("홈 폴더를 찾지 못했습니다".into()))?;
+  Ok(home.join(".hoka-s3-finder").join("sso-token.json"))
 }
 
 pub async fn start_login(api: &dyn SsoApi, start_url: &str, now_ms: i64) -> Result<PendingLogin, AppError> {
@@ -192,6 +195,7 @@ pub struct RoleCache {
 
 impl RoleCache {
   pub async fn get(&self, api: &dyn SsoApi, path: &Path, account_id: &str, role_name: &str) -> Result<RoleCredentials, AppError> {
+    // 네트워크 호출 동안에도 잠금을 쥔다: 동시에 온 요청이 한 번의 GetRoleCredentials를 함께 기다린다.
     let mut cached = self.cached.lock().await;
     if let Some(c) = cached.as_ref().filter(|c| c.expiration_ms - 5 * 60_000 > now_ms()) {
       return Ok(c.clone());
@@ -398,6 +402,26 @@ mod tests {
     std::fs::create_dir_all(file.parent().unwrap()).unwrap();
     std::fs::write(&file, r#"{"accessToken":"t","expiresAt":"2099-01-01T00:00:00.000Z"}"#).unwrap();
     assert_eq!(read_token(&file, 0).unwrap().access_token, "t");
+  }
+
+  #[test]
+  fn reads_token_without_millis() {
+    let (_d, file) = token_file();
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    std::fs::write(&file, r#"{"accessToken":"t","expiresAt":"2099-01-01T00:00:00Z"}"#).unwrap();
+    assert_eq!(read_token(&file, 0).unwrap().access_token, "t");
+  }
+
+  #[tokio::test]
+  async fn role_cache_refetches_within_five_minutes_of_expiry() {
+    let mut api = Fake::new();
+    api.role = Queue::new(vec![Ok(creds(now_ms() + 4 * 60_000))]);
+    let (_d, file) = token_file();
+    finish_login(&api, &PendingLogin { expires_at_ms: i64::MAX, ..pending() }, &file, |_| async {}, now_ms).await.unwrap();
+    let cache = RoleCache::default();
+    cache.get(&api, &file, "1", "r").await.unwrap();
+    cache.get(&api, &file, "1", "r").await.unwrap();
+    assert_eq!(api.count("role"), 2);
   }
 
   #[tokio::test]

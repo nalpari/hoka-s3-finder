@@ -54,8 +54,10 @@ impl Store for S3Store {
     loop {
       let res = self.client.list_objects_v2().bucket(bucket).prefix(prefix).set_continuation_token(token).send().await?;
       for o in res.contents() {
+        // key 없는 항목은 건너뛴다. 빈 key는 ops의 접두어 자르기에서 패닉을 낼 수 있다.
+        let Some(key) = o.key() else { continue };
         items.push(S3Item {
-          key: o.key().unwrap_or_default().to_string(),
+          key: key.to_string(),
           size: o.size().unwrap_or(0),
           last_modified: o.last_modified().map(iso_millis).unwrap_or_default(),
         });
@@ -112,6 +114,8 @@ mod tests {
   use aws_sdk_s3::operation::head_object::{HeadObjectError, HeadObjectOutput};
   use aws_sdk_s3::operation::list_objects_v2::ListObjectsV2Output;
   use aws_sdk_s3::types::{error::NotFound, Error as DelError, Object};
+  use aws_sdk_s3::config::http::HttpResponse;
+  use aws_sdk_s3::primitives::SdkBody;
   use aws_smithy_mocks::{mock, mock_client, RuleMode};
   use std::sync::{Arc, Mutex};
 
@@ -137,16 +141,12 @@ mod tests {
 
   #[tokio::test]
   async fn list_follows_continuation_token() {
-    let tokens: Arc<Mutex<Vec<Option<String>>>> = Arc::default();
-    let seen = tokens.clone();
+    // 두 번째 규칙은 토큰 "t"를 보낸 요청만 받으니, 호출 수가 곧 토큰 확인이다.
     let first = mock!(Client::list_objects_v2)
-      .match_requests(move |r| {
-        seen.lock().unwrap().push(r.continuation_token().map(str::to_string));
-        r.continuation_token().is_none() && r.prefix() == Some("p/")
-      })
+      .match_requests(|r| r.continuation_token().is_none() && r.prefix() == Some("p/"))
       .then_output(|| ListObjectsV2Output::builder().contents(obj("a", 1)).is_truncated(true).next_continuation_token("t").build());
     let second = mock!(Client::list_objects_v2)
-      .match_requests(|r| r.continuation_token() == Some("t"))
+      .match_requests(|r| r.continuation_token() == Some("t") && r.prefix() == Some("p/"))
       .then_output(|| ListObjectsV2Output::builder().contents(obj("b", 2)).is_truncated(false).build());
     let client = mock_client!(aws_sdk_s3, RuleMode::MatchAny, [&first, &second]);
     let items = store(client).list("bk", "p/").await.unwrap();
@@ -157,8 +157,15 @@ mod tests {
         S3Item { key: "b".into(), size: 2, last_modified: "1970-01-01T00:00:00.000Z".into() },
       ]
     );
-    assert_eq!(tokens.lock().unwrap()[1], Some("t".to_string()));
     assert_eq!((first.num_calls(), second.num_calls()), (1, 1));
+  }
+
+  #[tokio::test]
+  async fn list_skips_objects_without_key() {
+    let rule = mock!(Client::list_objects_v2)
+      .then_output(|| ListObjectsV2Output::builder().contents(Object::builder().size(3).build()).contents(obj("a", 1)).build());
+    let items = store(mock_client!(aws_sdk_s3, [&rule])).list("bk", "").await.unwrap();
+    assert_eq!(items.iter().map(|i| i.key.as_str()).collect::<Vec<_>>(), ["a"]);
   }
 
   #[tokio::test]
@@ -209,6 +216,13 @@ mod tests {
       Err(AppError::Aws { name, .. }) => assert_eq!(name, "AccessDenied"),
       other => panic!("{other:?}"),
     }
+  }
+
+  #[tokio::test]
+  async fn exists_false_on_raw_404_without_typed_not_found() {
+    let raw = mock!(Client::head_object)
+      .then_http_response(|| HttpResponse::new(404.try_into().unwrap(), SdkBody::from("<Error><Code>NoSuchKey</Code></Error>")));
+    assert!(!store(mock_client!(aws_sdk_s3, [&raw])).exists("bk", "a").await.unwrap());
   }
 
   #[tokio::test]
