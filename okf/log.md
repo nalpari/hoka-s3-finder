@@ -1,5 +1,9 @@
 # Directory Update Log
 
+## 2026-12-09
+
+- **hoka-s3-finder (Tauri 전환 반영)**: [hoka-s3-finder](/projects/hoka-s3-finder.md)와 [index](/index.md)의 Electron·127.0.0.1 서버 설명을 Tauri 구조(정적 화면 + Rust 명령)로 바꾸고, 파일 구조를 `src-tauri/src`(ops·store·sso·errors·commands)로, 명령을 `pnpm tauri dev`·`pnpm test:rust`·`pnpm build:app`으로 고쳤다.
+
 ## 2026-12-07
 
 - **hoka-s3-finder (탐색기 구현 반영)**: [hoka-s3-finder](/projects/hoka-s3-finder.md)의 현재 상태를 create-next-app 초기에서 탐색기 구현으로 바꾸고, 앱 안 SSO 로그인·토큰 파일 위치, 버킷 표, 이름 바꾸기·삭제 안전장치, 파일 구조, `pnpm test`를 적었다. SSO 시작 URL·리전과 Electron 배포는 아직 남았다.

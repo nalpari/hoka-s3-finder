@@ -20,10 +20,12 @@ S3 버킷의 파일을 찾고, 미리 보고, 이름을 바꾸고, 지우는 탐
 
 - Node.js 24 이상 (`pnpm test`가 TypeScript 테스트 파일을 Node로 바로 실행합니다)
 - pnpm 12 (`package.json`의 `packageManager` 필드에 버전이 고정되어 있습니다)
+- Rust stable ([rustup](https://rustup.rs)으로 설치)
+- 윈도우: Visual Studio C++ Build Tools / 맥: Xcode Command Line Tools (`xcode-select --install`)
 
 ### 설치와 실행
 
-운영체제에 맞는 절차를 따르세요. 개발 서버가 뜨면 브라우저에서 [http://127.0.0.1:3000](http://127.0.0.1:3000)을 엽니다. 개발 서버는 이 PC(`127.0.0.1`)에서만 열립니다.
+운영체제에 맞는 절차를 따르세요. `pnpm tauri dev`를 실행하면 앱 창이 직접 열립니다(브라우저로 접속하지 않습니다).
 
 #### macOS
 
@@ -35,9 +37,12 @@ brew install node
 corepack enable pnpm
 # corepack 이 없다면: npm install -g pnpm
 
-# 3. 의존성 설치와 개발 서버 실행
+# 3. Rust 설치 (Xcode Command Line Tools도 필요: xcode-select --install)
+curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
+
+# 4. 의존성 설치와 앱 실행
 pnpm install
-pnpm dev
+pnpm tauri dev
 ```
 
 #### Linux
@@ -52,9 +57,12 @@ nvm install --lts
 corepack enable pnpm
 # corepack 이 없다면: npm install -g pnpm
 
-# 3. 의존성 설치와 개발 서버 실행
+# 3. Rust 설치 (Xcode Command Line Tools도 필요: xcode-select --install)
+curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
+
+# 4. 의존성 설치와 앱 실행
 pnpm install
-pnpm dev
+pnpm tauri dev
 ```
 
 #### Windows
@@ -69,28 +77,33 @@ winget install OpenJS.NodeJS.LTS
 corepack enable pnpm
 # corepack 이 없다면: npm install -g pnpm
 
-# 3. 새 터미널을 열고 의존성 설치와 개발 서버 실행
+# 3. Rust와 Visual Studio C++ Build Tools 설치
+winget install Rustlang.Rustup
+winget install Microsoft.VisualStudio.2022.BuildTools
+
+# 4. 새 터미널을 열고 의존성 설치와 앱 실행
 pnpm install
-pnpm dev
+pnpm tauri dev
 ```
 
 ### 스크립트
 
 | 명령 | 설명 |
 | --- | --- |
-| `pnpm dev` | 개발 서버 실행 |
-| `pnpm build` | 프로덕션 빌드 |
-| `pnpm start` | 빌드 결과로 서버 실행 (`pnpm build` 먼저 실행) |
+| `pnpm tauri dev` | 앱 창으로 개발 실행 (화면 개발 서버 `pnpm dev`를 함께 띄움) |
+| `pnpm build` | 화면 정적 빌드(`out/`) |
+| `pnpm build:app` | 설치 파일 빌드(`tauri build`, 결과는 `src-tauri/target/release/bundle/`) |
 | `pnpm lint` | ESLint 검사 |
-| `pnpm test` | 로직 테스트 (가짜 S3·SSO로 실행, AWS 접속 없음) |
+| `pnpm test` | 화면 로직 테스트 |
+| `pnpm test:rust` | Rust 로직 테스트 (가짜 S3·SSO로 실행, AWS 접속 없음) |
 
 ### 설정과 다른 프로젝트용 빌드
 
 SSO 접속 정보(시작 URL·SSO 리전·계정·역할), 버킷 리전, 버킷 목록은 [`src/config.ts`](src/config.ts) 한 파일에만 있습니다. 다른 프로젝트용 앱은 이 파일만 바꿔 다시 빌드합니다. 버킷에 `writable: true`를 적지 않으면 읽기 전용입니다.
 
-개발 서버에서 로그인하면 토큰이 `~/.hoka-s3-finder/sso-token.json`에 저장됩니다. 앱과 같은 파일을 씁니다.
+개발 실행에서 로그인하면 토큰이 `~/.hoka-s3-finder/sso-token.json`에 저장됩니다. 앱과 같은 파일을 씁니다.
 
-시험용 계정으로 확인할 때는 개발 서버를 `S3_FINDER_DEV_PROFILE=<~/.aws 프로필 이름>`으로 띄우면 SSO 대신 그 프로필로 S3에 접속합니다(배포 앱에서는 무시). 버킷과 리전은 `src/config.ts`를 로컬에서만 바꿉니다.
+시험용 계정으로 확인할 때는 `pnpm tauri dev`를 `S3_FINDER_DEV_PROFILE=<~/.aws 프로필 이름>`으로 띄우면 SSO 대신 그 프로필로 S3에 접속합니다(배포 앱에서는 무시). 버킷과 리전은 `src/config.ts`를 로컬에서만 바꿉니다.
 
 ## 참고 자료
 
