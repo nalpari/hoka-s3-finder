@@ -1,3 +1,4 @@
+use crate::errors::AppError;
 use serde::Deserialize;
 use std::sync::LazyLock;
 
@@ -32,12 +33,12 @@ pub static CONFIG: LazyLock<Config> = LazyLock::new(|| {
   serde_json::from_str(include_str!("../../config.json")).expect("config.json이 올바르지 않습니다")
 });
 
-pub fn get_bucket(name: &str) -> Result<&'static Bucket, String> {
+pub fn get_bucket(name: &str) -> Result<&'static Bucket, AppError> {
   CONFIG
     .buckets
     .iter()
     .find(|b| b.name == name)
-    .ok_or_else(|| format!("알 수 없는 버킷입니다: {name}"))
+    .ok_or_else(|| AppError::Op(format!("알 수 없는 버킷입니다: {name}")))
 }
 
 #[cfg(test)]
