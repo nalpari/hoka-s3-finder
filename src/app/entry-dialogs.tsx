@@ -2,8 +2,7 @@
 
 import { useEffect, useRef, useState, type FormEvent, type SyntheticEvent } from 'react';
 import type { Bucket } from '@/lib/buckets';
-import type { S3Item } from '@/lib/s3-ops';
-import { plannedMoves, renameProblem, type Entry } from '@/lib/view';
+import { plannedMoves, renameProblem, type Entry, type S3Item } from '@/lib/view';
 import { deleteAction, renameAction } from './actions';
 
 // 네이티브 <dialog>를 열고, 개발 모드의 effect 두 번 실행에도 한 번만 연다.

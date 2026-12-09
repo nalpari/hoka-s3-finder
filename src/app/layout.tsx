@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { IBM_Plex_Mono, IBM_Plex_Sans_KR } from "next/font/google";
 import "./globals.css";
 
-// 빌드할 때 글꼴을 내려받아 앱에 넣는다(Electron 앱이 오프라인이어도 같은 글꼴).
+// 빌드할 때 글꼴을 내려받아 앱에 넣는다(앱이 오프라인이어도 같은 글꼴).
 const plexSans = IBM_Plex_Sans_KR({
   variable: "--font-plex-sans",
   weight: ["400", "500", "600"],

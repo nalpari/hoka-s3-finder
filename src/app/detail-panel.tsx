@@ -2,9 +2,9 @@
 
 import { useEffect, useState, type ReactNode } from 'react';
 import type { Bucket } from '@/lib/buckets';
-import { MAX_FOLDER_OBJECTS } from '@/lib/s3-ops';
-import { fmtDate, fmtSize, parentOf, previewKind, type Entry } from '@/lib/view';
-import { getPreview, type Preview } from './actions';
+import { save } from '@tauri-apps/plugin-dialog';
+import { fmtDate, fmtSize, MAX_FOLDER_OBJECTS, parentOf, previewKind, type Entry } from '@/lib/view';
+import { downloadAction, getPreview, type Preview } from './actions';
 
 type Props = {
   bucket: Bucket;
@@ -53,15 +53,16 @@ export function DetailPanel({ bucket, entry, searching, onOpenFolder, onRename, 
   }
 
   // key가 바뀌면 미리보기 상태를 새로 시작한다.
-  return <FileDetail key={entry.key} bucket={bucket} entry={entry} searching={searching} back={back} writeBlock={writeBlock} copy={copy} />;
+  return <FileDetail key={entry.key} bucket={bucket} entry={entry} searching={searching} back={back} writeBlock={writeBlock} copy={copy} onToast={onToast} />;
 }
 
-function FileDetail({ bucket, entry, searching, back, writeBlock, copy }: {
+function FileDetail({ bucket, entry, searching, back, writeBlock, copy, onToast }: {
   bucket: Bucket; entry: Entry; searching: boolean; back: ReactNode; writeBlock: ReactNode;
-  copy(text: string, msg: string): void;
+  copy(text: string, msg: string): void; onToast(msg: string): void;
 }) {
   const [preview, setPreview] = useState<Preview | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
+  const [downloading, setDownloading] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -72,6 +73,15 @@ function FileDetail({ bucket, entry, searching, back, writeBlock, copy }: {
     });
     return () => { cancelled = true; };
   }, [bucket.name, entry.key]);
+
+  async function download() {
+    const path = await save({ defaultPath: entry.name });
+    if (!path) return;
+    setDownloading(true);
+    const r = await downloadAction(bucket.name, entry.key, path);
+    setDownloading(false);
+    onToast(r.ok ? '내려받았습니다' : r.message);
+  }
 
   const kind = previewKind(entry.key);
   const ext = entry.name.match(/\.([^.]+)$/)?.[1].toUpperCase();
@@ -95,9 +105,7 @@ function FileDetail({ bucket, entry, searching, back, writeBlock, copy }: {
       <div><h2>{entry.name}</h2><p className="kind">{searching ? parentOf(entry.key) : ''}</p></div>
       {box}
       <div className="row-actions">
-        {preview
-          ? <a className="btn primary wide" href={preview.downloadUrl}>내려받기</a>
-          : <button className="btn primary wide" type="button" disabled>내려받기</button>}
+        <button className="btn primary wide" type="button" onClick={download} disabled={downloading}>{downloading ? '내려받는 중…' : '내려받기'}</button>
         <button className={bucket.publicBaseUrl ? 'btn' : 'btn wide'} type="button" onClick={() => copy(entry.key, 'key 를 복사했습니다')}>key 복사</button>
         {bucket.publicBaseUrl && (
           <button className="btn" type="button" onClick={() => copy(`${bucket.publicBaseUrl}/${entry.key}`, '공개 URL 을 복사했습니다')}>공개 URL 복사</button>

@@ -3,8 +3,8 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { CONFIG } from '@/config';
 import type { Bucket } from '@/lib/buckets';
-import type { S3Item } from '@/lib/s3-ops';
-import { fmtDate, fmtSize, folderEntries, parentOf, previewKind, searchEntries, sortEntries, type Entry, type SortKey } from '@/lib/view';
+import { openUrl } from '@tauri-apps/plugin-opener';
+import { fmtDate, fmtSize, folderEntries, parentOf, previewKind, searchEntries, sortEntries, type Entry, type S3Item, type SortKey } from '@/lib/view';
 import { finishLoginAction, listItems, startLoginAction } from './actions';
 import { DetailPanel } from './detail-panel';
 import { DeleteDialog, RenameDialog } from './entry-dialogs';
@@ -202,7 +202,7 @@ export default function Explorer() {
             value={queryInput} onChange={ev => setQueryInput(ev.target.value)} />
           <kbd>/</kbd>
         </div>
-        <div className="bar-end">{CONFIG.sso.accountId} · {CONFIG.sso.roleName} · {CONFIG.region} · 127.0.0.1</div>
+        <div className="bar-end">{CONFIG.sso.accountId} · {CONFIG.sso.roleName} · {CONFIG.region}</div>
       </header>
 
       <main className="sheet">
@@ -304,7 +304,7 @@ function LoginBanner({ onLoggedIn }: { onLoggedIn(): void }) {
       {phase === 'waiting' && code ? (
         <>
           <p>브라우저에서 로그인을 마치세요. 확인 코드 <code>{code.userCode}</code></p>
-          <a className="btn" href={code.verificationUriComplete} target="_blank" rel="noreferrer">브라우저에서 열기</a>
+          <a className="btn" href={code.verificationUriComplete} onClick={e => { e.preventDefault(); openUrl(code.verificationUriComplete); }}>브라우저에서 열기</a>
         </>
       ) : (
         <>

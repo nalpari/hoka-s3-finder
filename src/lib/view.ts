@@ -1,4 +1,6 @@
-import type { S3Item } from './s3-ops.ts';
+export const MAX_FOLDER_OBJECTS = 1000;
+
+export type S3Item = { key: string; size: number; lastModified: string }; // ISO 문자열
 
 // 화면과 서버가 같이 쓰는 순수 함수. docs/design/s3-explorer.html의 같은 이름 함수와 같은 규칙.
 
