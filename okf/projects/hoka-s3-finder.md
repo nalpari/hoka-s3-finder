@@ -34,7 +34,7 @@ sources:
 S3 버킷의 파일을 찾고, 미리 보고, 이름을 바꾸고, 지우는 탐색기다. 사용자는 맥(애플 실리콘)·윈도우 개발자이고, 앱만 받아 실행한다[^spec].
 
 - Next.js 16.5 (App Router, `src/app`), React 19.3, TypeScript. 화면 CSS는 디자인 시안 `docs/design/s3-explorer.html`을 그대로 옮긴 `src/app/globals.css`(Tailwind 유틸리티는 쓰지 않는다)[^package]
-- React Compiler, `cacheComponents`, `partialPrefetching` 활성[^next-config]
+- 정적 내보내기(`output: "export"`), React Compiler, `experimental.agentFeedback` 활성[^next-config]
 - 패키지 매니저: pnpm 12.16.1 (`packageManager`)[^package]
 
 # 현재 상태

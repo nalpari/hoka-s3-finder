@@ -57,7 +57,7 @@ nvm install --lts
 corepack enable pnpm
 # corepack 이 없다면: npm install -g pnpm
 
-# 3. Rust 설치 (Xcode Command Line Tools도 필요: xcode-select --install)
+# 3. Rust 설치 (webkit2gtk, build-essential 등 Tauri Linux 필수 패키지도 필요: https://v2.tauri.app/start/prerequisites/)
 curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
 
 # 4. 의존성 설치와 앱 실행
@@ -79,7 +79,7 @@ corepack enable pnpm
 
 # 3. Rust와 Visual Studio C++ Build Tools 설치
 winget install Rustlang.Rustup
-winget install Microsoft.VisualStudio.2022.BuildTools
+winget install Microsoft.VisualStudio.2022.BuildTools --override "--quiet --wait --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended"
 
 # 4. 새 터미널을 열고 의존성 설치와 앱 실행
 pnpm install
@@ -92,7 +92,7 @@ pnpm tauri dev
 | --- | --- |
 | `pnpm tauri dev` | 앱 창으로 개발 실행 (화면 개발 서버 `pnpm dev`를 함께 띄움) |
 | `pnpm build` | 화면 정적 빌드(`out/`) |
-| `pnpm build:app` | 설치 파일 빌드(`tauri build`, 결과는 `src-tauri/target/release/bundle/`) |
+| `pnpm build:app` | 설치 파일 빌드(`tauri build`, 결과는 `src-tauri/target/release/bundle/`). 윈도우에서는 NSIS 설치 파일만, 맥에서는 dmg가 만들어집니다 |
 | `pnpm lint` | ESLint 검사 |
 | `pnpm test` | 화면 로직 테스트 |
 | `pnpm test:rust` | Rust 로직 테스트 (가짜 S3·SSO로 실행, AWS 접속 없음) |
