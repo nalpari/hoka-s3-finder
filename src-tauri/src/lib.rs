@@ -20,8 +20,8 @@ pub fn run() {
       commands::get_preview,
       commands::rename_entry,
       commands::delete_entry,
-      commands::start_login_cmd,
-      commands::finish_login_cmd,
+      commands::start_login,
+      commands::finish_login,
       commands::download_object,
     ])
     .run(tauri::generate_context!())

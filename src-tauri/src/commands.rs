@@ -9,7 +9,7 @@ use tokio::io::AsyncRead;
 use crate::config::{get_bucket, CONFIG};
 use crate::errors::{respond, AppError};
 use crate::ops::{self, Store};
-use crate::sso::{finish_login, AwsSso, start_login, token_path, PendingLogin, RoleCache, SsoApi};
+use crate::sso::{self, AwsSso, token_path, PendingLogin, RoleCache, SsoApi};
 use crate::store::{iso_millis, S3Store};
 
 const TEXT_BYTES: u64 = 102_400;
@@ -129,10 +129,10 @@ async fn store(state: &AppState) -> Result<S3Store, AppError> {
   Ok(S3Store { client: s3_client(state).await? })
 }
 
-pub async fn finish_login_impl(state: &AppState) -> Value {
+pub async fn finish_login_inner(state: &AppState) -> Value {
   let result = async {
     let p = state.pending.lock().unwrap().take().ok_or_else(|| AppError::Op("로그인을 다시 시작하세요".into()))?;
-    finish_login(state.sso.as_ref(), &p, &token_path(), |d| tokio::time::sleep(Duration::from_millis(d)), now_ms).await?;
+    sso::finish_login(state.sso.as_ref(), &p, &token_path(), |d| tokio::time::sleep(Duration::from_millis(d)), now_ms).await?;
     state.roles.clear().await;
     Ok(Value::Null)
   };
@@ -163,9 +163,9 @@ pub async fn delete_entry(state: tauri::State<'_, AppState>, bucket: String, key
 }
 
 #[tauri::command]
-pub async fn start_login_cmd(state: tauri::State<'_, AppState>) -> Result<Value, ()> {
+pub async fn start_login(state: tauri::State<'_, AppState>) -> Result<Value, ()> {
   let r = async {
-    let p = start_login(state.sso.as_ref(), &CONFIG.sso.start_url, now_ms()).await?;
+    let p = sso::start_login(state.sso.as_ref(), &CONFIG.sso.start_url, now_ms()).await?;
     let out = json!({ "userCode": p.user_code, "verificationUriComplete": p.verification_uri_complete });
     *state.pending.lock().unwrap() = Some(p);
     Ok(out)
@@ -174,8 +174,8 @@ pub async fn start_login_cmd(state: tauri::State<'_, AppState>) -> Result<Value,
 }
 
 #[tauri::command]
-pub async fn finish_login_cmd(state: tauri::State<'_, AppState>) -> Result<Value, ()> {
-  Ok(finish_login_impl(&state).await)
+pub async fn finish_login(state: tauri::State<'_, AppState>) -> Result<Value, ()> {
+  Ok(finish_login_inner(&state).await)
 }
 
 #[tauri::command]
@@ -245,7 +245,7 @@ mod tests {
       pending: Mutex::new(None),
       s3_config_base: aws_config::SdkConfig::builder().build(),
     };
-    let v = finish_login_impl(&state).await;
+    let v = finish_login_inner(&state).await;
     assert_eq!(v, json!({ "ok": false, "message": "로그인을 다시 시작하세요", "auth": false }));
   }
 }
