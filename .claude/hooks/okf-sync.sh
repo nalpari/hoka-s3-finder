@@ -15,13 +15,13 @@ watch=(src src-tauri config.json next.config.ts package.json tsconfig.json)
 snapshot() {
   local files
   files=$(git -c core.quotepath=off ls-files -co --exclude-standard -- "${watch[@]}" |
-    while IFS= read -r f; do [ -f "$f" ] && echo "$f"; done | sort -u)
+    while IFS= read -r f; do [ -f "$f" ] && echo "$f"; done | LC_ALL=C sort -u)
   [ -n "$files" ] || return 0
   paste -d' ' <(git hash-object --stdin-paths <<<"$files") <(echo "$files")
 }
 
 changed() {
-  diff <(cat "$synced" 2>/dev/null) <(snapshot) | sed -n 's/^[<>] [0-9a-f]* //p' | sort -u || true
+  diff <(cat "$synced" 2>/dev/null) <(snapshot) | sed -n 's/^[<>] [0-9a-f]* //p' | LC_ALL=C sort -u || true
 }
 
 case "${1:-}" in
