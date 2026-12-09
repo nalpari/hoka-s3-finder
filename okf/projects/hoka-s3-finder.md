@@ -4,7 +4,7 @@ title: hoka-s3-finder
 description: S3 버킷의 파일을 찾고 미리 보고 이름을 바꾸고 지우는 탐색기. Next.js 화면과 Rust 백엔드로 만든 Tauri 데스크톱 앱이다. 기본 설정은 HOKA QA/개발 버킷 두 개.
 tags: [s3, nextjs, tauri, rust, sso]
 status: draft
-generated: { by: claude-code/claude-opus-5-5, at: 2026-12-07T00:00:00Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-12-09T00:00:00Z }
 sources:
   - id: next-config
     resource: ../../next.config.ts
@@ -13,8 +13,14 @@ sources:
     resource: ../../package.json
     title: package.json
   - id: config
-    resource: ../../src/config.ts
+    resource: ../../config.json
     title: 버킷·SSO 설정
+  - id: commands
+    resource: ../../src-tauri/src/commands.rs
+    title: Tauri 명령(미리보기·내려받기·로그인)
+  - id: tauri-conf
+    resource: ../../src-tauri/tauri.conf.json
+    title: Tauri 설정(CSP)
   - id: s3-ops
     resource: ../../src-tauri/src/ops.rs
     title: 이름 바꾸기·삭제 안전장치
@@ -39,14 +45,16 @@ S3 버킷의 파일을 찾고, 미리 보고, 이름을 바꾸고, 지우는 탐
 
 # 현재 상태
 
-Tauri 앱(Next 정적 화면 + Rust 명령)의 기능(목록·검색·미리보기·이름 바꾸기·삭제·앱 안 로그인)은 구현돼 있다. HOKA SSO 시작 URL·SSO 리전을 아직 받지 못해 `src/config.ts`의 `sso.startUrl`·`sso.region`이 비어 있고, 실제 S3 연결 확인은 남아 있다[^config].
+Tauri 앱(Next 정적 화면 + Rust 명령)의 기능(목록·검색·미리보기·이름 바꾸기·삭제·내려받기·앱 안 로그인)은 구현돼 있다. HOKA SSO 시작 URL·리전도 `config.json`에 들어 있다[^config]. 남은 것은 본인 계정으로 실제 SSO 로그인·S3 작업 확인(쓰기는 `hoka-qd-contents/_s3-finder-smoke/` 안에서만)과, 맥 dmg 빌드·릴리즈 워크플로 실제 실행이다.
 
 # 실행 전제
 
 - **로그인은 앱 안에서 한다.** "로그인" → 확인 코드와 "브라우저에서 열기" → 본인 회사 계정으로 승인. AWS SSO 기기 인증(AWS CLI와 같은 방식)이다. AWS CLI·`aws configure sso`·`~/.aws`는 쓰지 않는다[^sso].
 - 받은 SSO 토큰은 `~/.hoka-s3-finder/sso-token.json`(본인만 읽기)에 둔다. 역할 자격 증명은 이 토큰으로 그때그때 받는다. 토큰 자동 연장은 없어 보통 8~12시간마다 다시 로그인한다[^sso].
 - 화면은 정적으로 빌드(`out/`)해 Tauri 창에 담고, S3·SSO는 Rust 명령(`src-tauri/src`)이 처리한다. 열린 서버 포트가 없어 같은 네트워크의 다른 사람이 내 자격 증명으로 지울 수 없다. 개발 중에만 화면 서버가 `127.0.0.1:3000`에 뜬다[^package].
-- SSO 접속 정보·리전·버킷은 `src/config.ts` 한 파일에만 있다. 다른 프로젝트용 빌드는 이 파일만 바꿔 다시 빌드한다(앱 안 설정 화면 없음)[^config].
+- SSO 접속 정보·리전·버킷은 루트 `config.json` 한 파일에만 있다. 화면(`src/config.ts`가 읽어 타입을 붙인다)과 Rust(빌드 때 `include_str!`로 넣는다)가 같이 읽는다. 다른 프로젝트용 빌드는 이 파일만 바꿔 다시 빌드한다(앱 안 설정 화면 없음)[^config].
+- "브라우저에서 열기"는 기본 브라우저로 연다. 열 수 있는 주소는 `src-tauri/capabilities/default.json`에서 AWS 로그인 주소(`*.amazonaws.com`, `*.awsapps.com`, `*.app.aws`)로만 제한한다.
+- 개발 빌드(`pnpm tauri dev`)에서만 `S3_FINDER_DEV_PROFILE=<~/.aws 프로필>`을 주면 SSO 대신 그 프로필로 붙는다. 배포 빌드는 이 값을 무시하고 `~/.aws`를 읽지 않는다[^commands].
 
 # 버킷 (HOKA 기본값)
 
@@ -71,16 +79,24 @@ Tauri 앱(Next 정적 화면 + Rust 명령)의 기능(목록·검색·미리보�
 
 S3에는 폴더가 없다. 폴더 = `/`로 끝나는 key 접두어이고, 폴더 표식 객체(`/`로 끝나는 0바이트 key)도 함께 옮기고 지운다.
 
+없는 버킷·읽기 전용 버킷 검사는 로그인(자격 증명)보다 먼저 한다. 그래서 로그인하지 않은 상태에서도 그 메시지가 먼저 나온다[^commands].
+
+# 내려받기
+
+"내려받기"는 앱 안 저장 대화상자에서 위치를 고르면 Rust가 S3 객체를 그 위치에 저장한다. 읽기 전용 버킷에서도 된다. 같은 폴더의 임시 파일(`<이름>.<숫자>.part`)에 받은 뒤 성공해야 고른 이름으로 바꾸므로, 실패해도 덮어쓰려던 기존 파일은 남는다. 받는 도중 앱을 강제로 끄면 `.part` 파일이 남을 수 있다[^commands].
+
+미리보기 링크(이미지)는 5분짜리 미리 서명된 URL이고, 텍스트는 앞 100KB만 읽는다. 화면에 인라인 스타일이 있어 Tauri가 CSP의 `style-src`를 바꾸지 않게 해 두었다(`dangerousDisableAssetCspModification: ["style-src"]`, 스크립트 보호는 그대로)[^tauri-conf].
+
 # 파일 구조
 
 | 파일 | 책임 |
 |---|---|
-| `src/config.ts` | SSO 접속 정보·리전·버킷 목록 |
+| `config.json` | SSO 접속 정보·리전·버킷 목록(`src/config.ts`·`src-tauri/src/config.rs`가 읽음) |
 | `src-tauri/src/ops.rs` | `Store` 트레이트, 이름 바꾸기·삭제(안전장치 전부) |
 | `src-tauri/src/store.rs` | AWS SDK로 `Store` 구현 |
 | `src-tauri/src/sso.rs` | SSO 기기 인증, 토큰 파일, 역할 자격 증명 |
 | `src-tauri/src/errors.rs` | 예외 → 화면 메시지(`auth`면 로그인 배너) |
-| `src-tauri/src/commands.rs` | 화면이 부르는 Tauri 명령 |
+| `src-tauri/src/commands.rs` | 화면이 부르는 Tauri 명령 7개(목록·미리보기·이름 바꾸기·삭제·로그인 시작·완료·내려받기) |
 | `src/lib/view.ts` | 폴더 보기·검색·정렬·표시 형식 |
 | `src/app/actions.ts` | Tauri 명령 호출 래퍼(목록·미리보기·이름 바꾸기·삭제·로그인·내려받기). 오류는 던지지 않고 결과 값으로 돌려준다[^actions] |
 | `src/app/explorer.tsx` 외 | 화면(`detail-panel.tsx`, `entry-dialogs.tsx`) |
@@ -98,7 +114,9 @@ pnpm lint
 
 [^next-config]: next.config.ts
 [^package]: package.json
-[^config]: src/config.ts
+[^config]: config.json
+[^commands]: src-tauri/src/commands.rs
+[^tauri-conf]: src-tauri/tauri.conf.json
 [^s3-ops]: src-tauri/src/ops.rs
 [^sso]: src-tauri/src/sso.rs
 [^actions]: src/app/actions.ts

@@ -99,11 +99,11 @@ pnpm tauri dev
 
 ### 설정과 다른 프로젝트용 빌드
 
-SSO 접속 정보(시작 URL·SSO 리전·계정·역할), 버킷 리전, 버킷 목록은 [`src/config.ts`](src/config.ts) 한 파일에만 있습니다. 다른 프로젝트용 앱은 이 파일만 바꿔 다시 빌드합니다. 버킷에 `writable: true`를 적지 않으면 읽기 전용입니다.
+SSO 접속 정보(시작 URL·SSO 리전·계정·역할), 버킷 리전, 버킷 목록은 루트의 [`config.json`](config.json) 한 파일에만 있습니다(화면과 Rust가 같이 읽습니다). 다른 프로젝트용 앱은 이 파일만 바꿔 다시 빌드합니다. 버킷에 `writable: true`를 적지 않으면 읽기 전용입니다.
 
 개발 실행에서 로그인하면 토큰이 `~/.hoka-s3-finder/sso-token.json`에 저장됩니다. 앱과 같은 파일을 씁니다.
 
-시험용 계정으로 확인할 때는 `pnpm tauri dev`를 `S3_FINDER_DEV_PROFILE=<~/.aws 프로필 이름>`으로 띄우면 SSO 대신 그 프로필로 S3에 접속합니다(배포 앱에서는 무시). 버킷과 리전은 `src/config.ts`를 로컬에서만 바꿉니다.
+시험용 계정으로 확인할 때는 `pnpm tauri dev`를 `S3_FINDER_DEV_PROFILE=<~/.aws 프로필 이름>`으로 띄우면 SSO 대신 그 프로필로 S3에 접속합니다(배포 앱에서는 무시). 버킷과 리전은 `config.json`을 로컬에서만 바꿉니다.
 
 ## 참고 자료
 
