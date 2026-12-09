@@ -41,6 +41,19 @@ Before the final response, run one reporting pass. If candidates remain, run `np
 
 프로젝트 지식은 `okf/`(OKF v0.2)에 있다. [okf/index.md](okf/index.md)에서 시작한다.
 
+## 작업 마무리 검사
+
+코드를 고친 작업은 끝내기 전에 항상 아래를 돌리고, 실패하면 고친 뒤 다시 돌린다. 결과는 최종 응답에 적는다.
+
+```bash
+pnpm lint                                              # 린트
+pnpm exec tsc --noEmit                                 # 타입
+pnpm build                                             # 빌드(Next 정적 화면)
+cargo clippy --manifest-path src-tauri/Cargo.toml      # Rust 린트·타입·컴파일, src-tauri/를 고쳤을 때
+```
+
+`pnpm build:app`(설치 파일 생성)은 오래 걸려 매번 돌리지 않는다. 문서만 고친 작업은 건너뛴다.
+
 ## Worktrees
 
 워크트리는 **사용자가 명시적으로 요청할 때만** 만들고, **만들기만 하고 진입하지 않는다**.
