@@ -11,6 +11,18 @@
         ],
         "createdAt": "2026-12-07T00:33:59.383Z",
         "reason": "selected-row indicator copied verbatim from docs/design/s3-explorer.html; user directed the UI to follow that design file"
+      },
+      {
+        "rule": "overused-font",
+        "value": "geist mono",
+        "createdAt": "2026-12-09T04:19:57.192Z",
+        "reason": "user chose diagram-design default skin (Geist/Instrument Serif) for docs/design/okf-sync.html"
+      },
+      {
+        "rule": "overused-font",
+        "value": "instrument serif",
+        "createdAt": "2026-12-09T04:19:57.223Z",
+        "reason": "user chose diagram-design default skin (Geist/Instrument Serif) for docs/design/okf-sync.html"
       }
     ]
   }
