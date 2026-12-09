@@ -17,7 +17,6 @@ pub struct Bucket {
   pub name: String,
   #[serde(default)]
   pub writable: bool,
-  pub public_base_url: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]

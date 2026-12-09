@@ -101,10 +101,8 @@ pub async fn rename_entry(store: &dyn Store, bucket: &Bucket, from: &str, to: &s
   let mut made: Vec<String> = Vec::new();
   for (source, target) in &pairs {
     if let Err(e) = store.copy(&bucket.name, source, target).await {
-      if !made.is_empty() {
-        if let Err(cleanup) = store.remove(&bucket.name, &made).await {
-          return op(format!("복사 실패: {source} ({}). 복사본 정리에도 실패했습니다: {}", reason(&e), reason(&cleanup)));
-        }
+      if !made.is_empty() && let Err(cleanup) = store.remove(&bucket.name, &made).await {
+        return op(format!("복사 실패: {source} ({}). 복사본 정리에도 실패했습니다: {}", reason(&e), reason(&cleanup)));
       }
       return op(format!("복사 실패: {source} ({}). 만든 복사본 {}개를 지웠고 원본은 그대로입니다", reason(&e), made.len()));
     }
@@ -146,10 +144,10 @@ mod tests {
   use std::sync::Mutex;
 
   fn contents() -> Bucket {
-    Bucket { name: "hoka-qd-contents".into(), writable: true, public_base_url: None }
+    Bucket { name: "hoka-qd-contents".into(), writable: true }
   }
   fn readonly() -> Bucket {
-    Bucket { name: "hoka-qd-interface-data".into(), writable: false, public_base_url: None }
+    Bucket { name: "hoka-qd-interface-data".into(), writable: false }
   }
 
   #[derive(Default)]

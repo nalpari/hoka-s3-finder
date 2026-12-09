@@ -20,7 +20,8 @@ tauri-plugin-dialog = "2"
 tauri-plugin-opener = "2"
 aws-sdk-s3 = "1.137.0"
 async-trait = "0.1"
-tokio = { version = "1", features = ["macros", "rt-multi-thread", "sync"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "sync", "fs", "io-util"] }
+aws-config = { version = "1", default-features = false, features = ["behavior-version-latest", "rt-tokio", "default-https-client"] }
 aws-sdk-sso = "1"
 aws-sdk-ssooidc = "1"
 dirs = "6"
