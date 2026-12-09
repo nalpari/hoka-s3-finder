@@ -7,7 +7,7 @@ S3 버킷의 파일을 찾고, 미리 보고, 이름을 바꾸고, 지우는 탐
 ## 사용자용: 앱으로 쓰기
 
 1. **전제**: 본인 회사 계정이 AWS IAM Identity Center에 등록되어 있고, 계정 `874927897637`의 `3Top-CustomAccess` 역할이 연결되어 있어야 합니다. 없다면 AWS 관리자에게 요청하세요.
-2. GitHub Releases에서 OS에 맞는 파일을 받아 설치합니다(맥은 애플 실리콘, 윈도우는 x64).
+2. GitHub Releases에서 OS에 맞는 파일을 받아 설치합니다(맥은 애플 실리콘 `HOKA-S3-Finder-mac-arm64.dmg`, 윈도우는 x64 `HOKA-S3-Finder-windows-x64-setup.exe`). 한 번 설치하면 이후 새 버전은 앱을 켤 때 업데이트할지 물어봅니다.
 3. 첫 실행 경고 넘기기(서명하지 않은 사내 앱입니다).
    - 맥: "시스템 설정 → 개인정보 보호 및 보안 → 그래도 열기"
    - 윈도우: SmartScreen에서 "추가 정보 → 실행"
@@ -92,7 +92,7 @@ pnpm tauri dev
 | --- | --- |
 | `pnpm tauri dev` | 앱 창으로 개발 실행 (화면 개발 서버 `pnpm dev`를 함께 띄움) |
 | `pnpm build` | 화면 정적 빌드(`out/`) |
-| `pnpm build:app` | 설치 파일 빌드(`tauri build`, 결과는 `src-tauri/target/release/bundle/`). 윈도우에서는 NSIS 설치 파일만, 맥에서는 dmg가 만들어집니다 |
+| `pnpm build:app` | 설치 파일 빌드(`tauri build`, 결과는 `src-tauri/target/release/bundle/`). 윈도우에서는 NSIS 설치 파일만, 맥에서는 dmg가 만들어집니다. 자동 업데이트용 서명 파일은 릴리즈 워크플로에서만 만듭니다 |
 | `pnpm lint` | ESLint 검사 |
 | `pnpm test` | 화면 로직 테스트 |
 | `pnpm test:rust` | Rust 로직 테스트 (가짜 S3·SSO로 실행, AWS 접속 없음) |
