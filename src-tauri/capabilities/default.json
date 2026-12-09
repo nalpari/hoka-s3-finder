@@ -8,6 +8,12 @@
   "permissions": [
     "core:default",
     "dialog:allow-save",
-    "opener:allow-open-url"
+    {
+      "identifier": "opener:allow-open-url",
+      "allow": [
+        { "url": "https://*.amazonaws.com/*" },
+        { "url": "https://*.awsapps.com/*" }
+      ]
+    }
   ]
 }

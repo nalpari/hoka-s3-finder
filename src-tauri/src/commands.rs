@@ -23,12 +23,13 @@ pub struct AppState {
 }
 
 impl AppState {
-  #[allow(deprecated)] // 대체 타입은 aws-runtime 의존을 더해야 해서 별칭을 쓴다
+  // shortcut: 폐기 예정 별칭(ProfileFiles) 사용, 대체 타입은 aws-runtime 의존이 필요하니 SDK가 별칭을 없앨 때 교체
+  #[allow(deprecated)]
   pub async fn new() -> Self {
-    use aws_config::profile::profile_file::ProfileFiles;
+    use aws_config::profile::profile_file::{ProfileFileKind, ProfileFiles};
     // ~/.aws는 읽지 않는다(개발용 프로필 접속 제외): 빈 프로필 파일 목록, 자격 증명 없음.
     let base = aws_config::defaults(aws_config::BehaviorVersion::latest())
-      .profile_files(ProfileFiles::builder().build())
+      .profile_files(ProfileFiles::builder().with_contents(ProfileFileKind::Config, "").build())
       .no_credentials()
       .region(aws_config::Region::new(CONFIG.region.clone()))
       .load()
@@ -191,6 +192,11 @@ mod tests {
   use std::pin::Pin;
   use std::task::{Context, Poll};
   use tokio::io::ReadBuf;
+
+  #[tokio::test]
+  async fn app_state_new_does_not_panic() {
+    let _ = AppState::new().await;
+  }
 
   struct Failing(bool);
   impl AsyncRead for Failing {
