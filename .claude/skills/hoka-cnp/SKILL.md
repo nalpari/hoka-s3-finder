@@ -8,9 +8,10 @@ description: '변경을 의도 단위로 분할 커밋하고 원격에 푸시한
 ## 절차
 
 1. `git status --short` + `git diff HEAD` (스테이징 안 된 것 포함) 으로 변경 내용을 확인한다. `git log --oneline -5` 로 기존 메세지 톤도 본다.
-2. 변경을 아래 "커밋 분할" 기준으로 묶는다.
-3. 묶음마다 해당 파일만 `git add` 하고, 아래 규칙대로 메세지를 작성해 커밋한다.
-4. 전부 커밋한 뒤 한 번에 푸시한다. upstream이 없으면 `git push -u origin HEAD`. 단, upstream이 없는 첫 푸시는 `git ls-remote --heads origin <브랜치>`로 같은 이름이 원격에 있는지 먼저 보고, 있으면 푸시하지 말고 `okf/development/worktrees.md`의 "브랜치 이름" 절대로 다른 이름으로 바꾼다.
+2. `.claude/hooks/okf-sync.sh status` 를 실행한다. 파일이 출력되면 커밋 전에 그 변경이 `okf/` 문서와 어긋나는지 확인해 고치고(`okf/log.md` 항목 포함), `.claude/hooks/okf-sync.sh mark` 로 기준을 갱신한다. 고친 문서는 원인이 된 코드와 같은 커밋에, `okf/.synced` 는 마지막 커밋에 함께 넣는다. 출력이 없으면 넘어간다.
+3. 변경을 아래 "커밋 분할" 기준으로 묶는다.
+4. 묶음마다 해당 파일만 `git add` 하고, 아래 규칙대로 메세지를 작성해 커밋한다.
+5. 전부 커밋한 뒤 한 번에 푸시한다. upstream이 없으면 `git push -u origin HEAD`. 단, upstream이 없는 첫 푸시는 `git ls-remote --heads origin <브랜치>`로 같은 이름이 원격에 있는지 먼저 보고, 있으면 푸시하지 말고 `okf/development/worktrees.md`의 "브랜치 이름" 절대로 다른 이름으로 바꾼다.
 
 주의:
 - 스테이징된 게 있으면 그것만 커밋한다. 없으면 변경 파일을 명시적으로 `git add` 한다. `git add -A` 는 의도하지 않은 파일이 섞이므로 쓰지 않는다.
