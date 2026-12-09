@@ -2,8 +2,8 @@
 9e3d33d9861a1f62a07cee066e48750a46b492a8 next.config.ts
 244dd21569aa744d06b15d9cc6a841b217dbb134 package.json
 502406b4eda73fa30dafae86da100dc1197e0c93 src-tauri/.gitignore
-00b45deaef3d8f0ea466d355483c22169d67eb03 src-tauri/Cargo.lock
-17fd96c7e32577a35a5732b5c57b72c25ce8727c src-tauri/Cargo.toml
+9d19a32d0b89020012ff847d6977edc2d1d10eb3 src-tauri/Cargo.lock
+d36e2828a5fe489b24f47a66d5b5883828056b4c src-tauri/Cargo.toml
 795b9b7c83dbfc6bf454958eef78f93e211703d2 src-tauri/build.rs
 7d226e2304f3d7e622588229377698b304e2f2db src-tauri/capabilities/default.json
 d3a8f15d79bca45e69d637256f0189bb143c9aa4 src-tauri/icons/128x128.png
@@ -25,12 +25,13 @@ da84aebe46215dbcf8b39d5a77aa54875d723833 src-tauri/icons/icon.png
 c984a78b8d24865b80e47774ccabb6bdc203f73c src-tauri/src/commands.rs
 a2d30cd9d532f93209d67b99799c8efe2777e705 src-tauri/src/config.rs
 436dbf88dcc9d54fdbacbeadc437aa4a50240036 src-tauri/src/errors.rs
-5bd5f795d168ecca64b16c0d6a11a1ab88dc5442 src-tauri/src/lib.rs
+6774954f771efe1f7ff340c292ae7dae8e3876ee src-tauri/src/lib.rs
 ad5fe8399171d9868f379145ab3cf0330fb7c1c8 src-tauri/src/main.rs
 6c4040be64840472769518fced3ff93655ed213f src-tauri/src/ops.rs
 6b539738fa601555de2cdfc74545e8007f156c98 src-tauri/src/sso.rs
 efcac19bbbec5a2d6645bff1ad1ca72a7cf6025b src-tauri/src/store.rs
-d9336fc03f01462afa6fa17917ed0bbd1cfa94b8 src-tauri/tauri.conf.json
+510de0294060a7d293619cc406b7f1dc00c8318c src-tauri/src/update.rs
+f67cccb6358e49690b48bf817afbcb064c196138 src-tauri/tauri.conf.json
 f7ac575d622c336f4b49666d3e7a7d7bd113f93c src-tauri/tests/opener_scope.rs
 4ae7704e9e6627fa1d7a253b4c8e0b9ef872da5c src/app/actions.ts
 01234dbaf6a9a6d9ce27576da0fdc3120d783ca5 src/app/detail-panel.tsx
