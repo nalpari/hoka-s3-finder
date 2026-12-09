@@ -1,6 +1,7 @@
 mod config;
 mod errors;
 mod ops;
+mod sso;
 mod store;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
