@@ -303,7 +303,7 @@ function LoginBanner({ onLoggedIn }: { onLoggedIn(): void }) {
       {ICON.warning}
       {phase === 'waiting' && code ? (
         <>
-          <p>브라우저에서 로그인을 마치세요. 확인 코드 <code>{code.userCode}</code></p>
+          <p>브라우저에서 로그인을 마치세요. 확인 코드 <code>{code.userCode}</code>{message && <><br />{message}</>}</p>
           <a className="btn" href={code.verificationUriComplete} onClick={e => { e.preventDefault(); openUrl(code.verificationUriComplete).catch(err => setMessage(String(err))); }}>브라우저에서 열기</a>
         </>
       ) : (

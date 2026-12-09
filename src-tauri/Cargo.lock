@@ -64,6 +64,7 @@ dependencies = [
  "aws-sdk-ssooidc",
  "aws-smithy-mocks",
  "dirs 6.0.0",
+ "glob",
  "serde",
  "serde_json",
  "tauri",

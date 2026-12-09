@@ -12,7 +12,13 @@
       "identifier": "opener:allow-open-url",
       "allow": [
         { "url": "https://*.amazonaws.com/*" },
-        { "url": "https://*.awsapps.com/*" }
+        { "url": "https://*.awsapps.com/*" },
+        { "url": "https://*.app.aws/*" }
+      ],
+      "deny": [
+        { "url": "https://*[/?#@\\]*.amazonaws.com/*" },
+        { "url": "https://*[/?#@\\]*.awsapps.com/*" },
+        { "url": "https://*[/?#@\\]*.app.aws/*" }
       ]
     }
   ]
