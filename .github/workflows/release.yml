@@ -37,7 +37,11 @@ jobs:
     if: ${{ !failure() && !cancelled() }}
     strategy:
       matrix:
-        os: [windows-latest, macos-latest] # macos-latest는 arm64 러너
+        include:
+          - os: windows-latest
+            bundles: nsis
+          - os: macos-latest # arm64 러너
+            bundles: dmg
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
@@ -49,18 +53,18 @@ jobs:
         run: |
           npm install -g corepack
           corepack enable pnpm
+      - uses: dtolnay/rust-toolchain@stable
       - run: pnpm install --frozen-lockfile
       - run: pnpm test
+      - run: pnpm test:rust
       - name: 데스크톱 앱 빌드(서명 없음)
-        run: pnpm build:app
-        env:
-          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        run: pnpm build:app --bundles ${{ matrix.bundles }}
       - uses: actions/upload-artifact@v7
         with:
           name: app-${{ matrix.os }}
           path: |
-            dist/*.exe
-            dist/*.dmg
+            src-tauri/target/release/bundle/nsis/*.exe
+            src-tauri/target/release/bundle/dmg/*.dmg
           if-no-files-found: error
 
   publish:

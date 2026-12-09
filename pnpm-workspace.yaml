@@ -1,7 +1,1 @@
-# 링크 없는 평평한 node_modules. pnpm 기본(링크) 구조로는 Next standalone이 윈도우에서 junction(절대 경로)을 만들어
-# Electron 앱에 넣은 서버가 다른 PC에서 의존성을 못 찾는다(실측: next → @swc/helpers).
 nodeLinker: hoisted
-
-allowBuilds:
-  # electron-builder가 딸려 오는 Squirrel(윈도우) 설치 도구. nsis를 쓰므로 설치 스크립트를 돌리지 않는다.
-  electron-winstaller: false

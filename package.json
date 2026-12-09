@@ -3,16 +3,14 @@
   "version": "0.1.0",
   "private": true,
   "description": "S3 버킷 탐색기",
-  "main": "electron/main.mjs",
   "scripts": {
     "dev": "next dev -H 127.0.0.1",
     "build": "next build",
-    "start": "next start -H 127.0.0.1",
     "lint": "eslint",
     "test": "node --test \"src/**/*.test.ts\"",
     "tauri": "tauri",
     "test:rust": "cargo test --manifest-path src-tauri/Cargo.toml",
-    "build:app": "next build && node electron/prepare-server.mjs && electron-builder"
+    "build:app": "tauri build"
   },
   "dependencies": {
     "@tauri-apps/api": "^2.13.0",
@@ -29,8 +27,6 @@
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "babel-plugin-react-compiler": "1.0.0",
-    "electron": "^45.6.1",
-    "electron-builder": "^26.18.0",
     "eslint": "^10",
     "eslint-config-next": "16.5.0",
     "tailwindcss": "4.3.3",
