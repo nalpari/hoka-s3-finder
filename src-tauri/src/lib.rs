@@ -28,6 +28,7 @@ pub fn run() {
       commands::delete_entry,
       commands::start_login,
       commands::finish_login,
+      commands::logout,
       commands::download_object,
     ])
     .run(tauri::generate_context!())

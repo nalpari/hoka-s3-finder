@@ -151,6 +151,13 @@ pub async fn finish_login_inner(state: &AppState, path: &Path) -> Result<Value, 
   Ok(Value::Null)
 }
 
+pub async fn logout_inner(state: &AppState, path: &Path) -> Result<Value, AppError> {
+  state.pending.lock().unwrap().take();
+  sso::logout(state.sso.as_ref(), path).await?;
+  state.roles.clear().await;
+  Ok(Value::Null)
+}
+
 // 버킷 검사를 자격 증명보다 먼저 해서, 로그아웃 상태에서도 버킷 오류가 그대로 보이게 한다.
 async fn list(state: &AppState, bucket: &str) -> Result<Vec<ops::S3Item>, AppError> {
   let b = get_bucket(bucket)?;
@@ -207,6 +214,12 @@ pub async fn finish_login(state: tauri::State<'_, AppState>) -> Result<Value, ()
 }
 
 #[tauri::command]
+pub async fn logout(state: tauri::State<'_, AppState>) -> Result<Value, ()> {
+  let r = async { logout_inner(&state, &token_path()?).await }.await;
+  Ok(respond(r, "로그아웃"))
+}
+
+#[tauri::command]
 pub async fn download_object(state: tauri::State<'_, AppState>, bucket: String, key: String, path: String) -> Result<Value, ()> {
   Ok(respond(download(&state, &bucket, &key, &path).await, &format!("내려받기 {key}")))
 }
@@ -249,6 +262,7 @@ mod tests {
     async fn start_device_authorization(&self, _: &str, _: &str, _: &str) -> Result<DeviceAuth, AppError> { unreachable!() }
     async fn create_token(&self, _: &PendingLogin) -> Result<(String, i64), AppError> { unreachable!() }
     async fn get_role_credentials(&self, _: &str, _: &str, _: &str) -> Result<RoleCredentials, AppError> { unreachable!() }
+    async fn logout(&self, _: &str) -> Result<(), AppError> { unreachable!() }
   }
 
   #[tokio::test]
@@ -380,6 +394,7 @@ mod tests {
       self.role_calls.fetch_add(1, Ordering::SeqCst);
       Ok(RoleCredentials { access_key_id: "a".into(), secret_access_key: "b".into(), session_token: "c".into(), expiration_ms: i64::MAX / 2 })
     }
+    async fn logout(&self, _: &str) -> Result<(), AppError> { Ok(()) }
   }
 
   #[tokio::test]
@@ -394,6 +409,21 @@ mod tests {
       s.roles.get(api.as_ref(), &path, "1", "r").await.unwrap();
     }
     assert_eq!(api.role_calls.load(Ordering::SeqCst), 2);
+  }
+
+  #[tokio::test]
+  async fn logout_requires_login_again() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("sso-token.json");
+    let api = Arc::new(LoginApi { token_error: None, role_calls: AtomicUsize::new(0) });
+    let s = state(api.clone());
+    *s.pending.lock().unwrap() = Some(pending());
+    finish_login_inner(&s, &path).await.unwrap();
+    s.roles.get(api.as_ref(), &path, "1", "r").await.unwrap();
+    *s.pending.lock().unwrap() = Some(pending());
+    logout_inner(&s, &path).await.unwrap();
+    assert!(s.pending.lock().unwrap().is_none());
+    assert!(matches!(s.roles.get(api.as_ref(), &path, "1", "r").await, Err(AppError::LoginRequired)));
   }
 
   #[tokio::test]

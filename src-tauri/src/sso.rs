@@ -51,6 +51,7 @@ pub trait SsoApi: Send + Sync {
   async fn start_device_authorization(&self, client_id: &str, client_secret: &str, start_url: &str) -> Result<DeviceAuth, AppError>;
   async fn create_token(&self, p: &PendingLogin) -> Result<(String, i64), AppError>;
   async fn get_role_credentials(&self, access_token: &str, account_id: &str, role_name: &str) -> Result<RoleCredentials, AppError>;
+  async fn logout(&self, access_token: &str) -> Result<(), AppError>;
 }
 
 pub struct AwsSso {
@@ -97,6 +98,11 @@ impl SsoApi for AwsSso {
       session_token: c.session_token.ok_or_else(|| missing("sessionToken"))?,
       expiration_ms: c.expiration,
     })
+  }
+
+  async fn logout(&self, access_token: &str) -> Result<(), AppError> {
+    self.sso.logout().access_token(access_token).send().await?;
+    Ok(())
   }
 }
 
@@ -183,6 +189,17 @@ pub fn read_token(path: &Path, now_ms: i64) -> Result<SsoToken, AppError> {
   Ok(token)
 }
 
+// 서버 쪽 토큰 폐기는 되는 만큼만 하고(오프라인·만료여도), 로컬 토큰 파일은 반드시 지운다.
+pub async fn logout(api: &dyn SsoApi, path: &Path) -> Result<(), AppError> {
+  if let Ok(t) = read_token(path, now_ms()) {
+    let _ = api.logout(&t.access_token).await;
+  }
+  match std::fs::remove_file(path) {
+    Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(AppError::Op(format!("로그인 정보를 지우지 못했습니다: {e}"))),
+    _ => Ok(()),
+  }
+}
+
 fn now_ms() -> i64 {
   std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64)
 }
@@ -249,6 +266,7 @@ mod tests {
     auth: Queue<DeviceAuth>,
     token: Queue<(String, i64)>,
     role: Queue<RoleCredentials>,
+    logout: Queue<()>,
     calls: Mutex<Vec<String>>,
   }
   impl Fake {
@@ -258,6 +276,7 @@ mod tests {
         auth: Queue::new(vec![Ok(device_auth())]),
         token: Queue::new(vec![Ok(("t".into(), 28800))]),
         role: Queue::new(vec![Ok(creds(i64::MAX / 2))]),
+        logout: Queue::new(vec![Ok(())]),
         calls: Mutex::new(vec![]),
       }
     }
@@ -285,6 +304,10 @@ mod tests {
     async fn get_role_credentials(&self, access_token: &str, account_id: &str, role_name: &str) -> Result<RoleCredentials, AppError> {
       self.calls.lock().unwrap().push(format!("role {access_token} {account_id} {role_name}"));
       self.role.next()
+    }
+    async fn logout(&self, access_token: &str) -> Result<(), AppError> {
+      self.calls.lock().unwrap().push(format!("logout {access_token}"));
+      self.logout.next()
     }
   }
 
@@ -402,6 +425,34 @@ mod tests {
     std::fs::create_dir_all(file.parent().unwrap()).unwrap();
     std::fs::write(&file, r#"{"accessToken":"t","expiresAt":"2099-01-01T00:00:00.000Z"}"#).unwrap();
     assert_eq!(read_token(&file, 0).unwrap().access_token, "t");
+  }
+
+  #[tokio::test]
+  async fn logout_revokes_token_and_removes_file() {
+    let api = Fake::new();
+    let (_d, file) = token_file();
+    finish_login(&api, &PendingLogin { expires_at_ms: i64::MAX, ..pending() }, &file, |_| async {}, now_ms).await.unwrap();
+    logout(&api, &file).await.unwrap();
+    assert!(api.calls().contains(&"logout t".to_string()));
+    assert!(!file.exists());
+  }
+
+  #[tokio::test]
+  async fn logout_removes_file_even_if_revoke_fails() {
+    let mut api = Fake::new();
+    api.logout = Queue::new(vec![Err("ServiceUnavailable")]);
+    let (_d, file) = token_file();
+    finish_login(&api, &PendingLogin { expires_at_ms: i64::MAX, ..pending() }, &file, |_| async {}, now_ms).await.unwrap();
+    logout(&api, &file).await.unwrap();
+    assert!(!file.exists());
+  }
+
+  #[tokio::test]
+  async fn logout_without_token_is_ok() {
+    let api = Fake::new();
+    let (_d, file) = token_file();
+    logout(&api, &file).await.unwrap();
+    assert_eq!(api.count("logout"), 0);
   }
 
   #[test]
