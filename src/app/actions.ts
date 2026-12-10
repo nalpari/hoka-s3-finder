@@ -26,4 +26,5 @@ export const renameAction = (bucket: string, from: string, to: string) => call<n
 export const deleteAction = (bucket: string, key: string) => call<number>('delete_entry', { bucket, key });
 export const startLoginAction = () => call<{ userCode: string; verificationUriComplete: string }>('start_login');
 export const finishLoginAction = () => call<null>('finish_login');
+export const logoutAction = () => call<null>('logout');
 export const downloadAction = (bucket: string, key: string, path: string) => call<null>('download_object', { bucket, key, path });

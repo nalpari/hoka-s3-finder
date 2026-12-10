@@ -6,7 +6,7 @@ import { plannedMoves, renameProblem, type Entry, type S3Item } from '@/lib/view
 import { deleteAction, renameAction } from './actions';
 
 // 네이티브 <dialog>를 열고, 개발 모드의 effect 두 번 실행에도 한 번만 연다.
-function useModal() {
+export function useModal() {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     if (ref.current && !ref.current.open) ref.current.showModal();

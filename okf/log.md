@@ -1,5 +1,9 @@
 # Directory Update Log
 
+## 2026-12-10
+
+- **hoka-s3-finder (설정 창 반영)**: [hoka-s3-finder](/projects/hoka-s3-finder.md) 실행 전제에 톱니바퀴 설정 창(테마 시스템·라이트·다크, 로그아웃, 버전), 테마 저장 위치와 첫 그리기 전 적용, Orca 기준 다크 색과 두 번 적힌 다크 블록, 로그아웃 동작(토큰 폐기 시도 후 로컬 삭제, 브라우저 포털 로그인은 남음, 기기 관리는 관리자 콘솔만)을 적었다.
+
 ## 2026-12-09
 
 - **hoka-s3-finder (자동 업데이트 반영)**: [hoka-s3-finder](/projects/hoka-s3-finder.md) 실행 전제에 배포 빌드가 켤 때 GitHub Releases `latest.json`으로 새 버전을 확인하고 물어본 뒤 설치·재시작한다는 점, 수락 뒤 실패는 창으로 알린다는 점과 서명 검증을 적었다. 버전·배포 규칙은 OKF가 아니라 `docs/superpowers/specs/2026-12-09-auto-update-design.md`에 둔다.
