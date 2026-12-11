@@ -1,6 +1,17 @@
 # Directory Update Log
 
+## 2026-12-11
+
+- **hoka-s3-finder (해/달 테마 버튼 반영)**: [hoka-s3-finder](/projects/hoka-s3-finder.md) 설정 창 항목에 상단 바 해/달 버튼(라이트↔다크 전환, 누르면 시스템 설정에서 벗어남)을 적었다.
+- **hoka-s3-finder (설정 탭·액세스 키 로그인 반영)**: [hoka-s3-finder](/projects/hoka-s3-finder.md)에 설정 창 왼쪽 탭(화면·계정)과 계정 탭 로그인, SSO/액세스 키 선택 로그인 폼, 키 확인(버킷 목록 한 번 읽기)과 OS 보안 저장소 보관, 한 번에 한 방식, 상단 바 키 끝 4자리 표시, 폐기된 키면 로그인 배너가 뜨는 점을 적고 파일 표에 `keys.rs`·`login.tsx`를 더했다.
+
+## 2026-12-10
+
+- **hoka-s3-finder (설정 창 반영)**: [hoka-s3-finder](/projects/hoka-s3-finder.md) 실행 전제에 톱니바퀴 설정 창(테마 시스템·라이트·다크, 로그아웃, 버전), 테마 저장 위치와 첫 그리기 전 적용, Orca 기준 다크 색과 두 번 적힌 다크 블록, 로그아웃 동작(토큰 폐기 시도 후 로컬 삭제, 브라우저 포털 로그인은 남음, 기기 관리는 관리자 콘솔만)을 적었다.
+
 ## 2026-12-09
+
+- **hoka-s3-finder (자동 업데이트 반영)**: [hoka-s3-finder](/projects/hoka-s3-finder.md) 실행 전제에 배포 빌드가 켤 때 GitHub Releases `latest.json`으로 새 버전을 확인하고 물어본 뒤 설치·재시작한다는 점, 수락 뒤 실패는 창으로 알린다는 점과 서명 검증을 적었다. 버전·배포 규칙은 OKF가 아니라 `docs/superpowers/specs/2026-12-09-auto-update-design.md`에 둔다.
 
 - **hoka-s3-finder (Tauri 전환 반영)**: [hoka-s3-finder](/projects/hoka-s3-finder.md)와 [index](/index.md)의 Electron·127.0.0.1 서버 설명을 Tauri 구조(정적 화면 + Rust 명령)로 바꾸고, 파일 구조를 `src-tauri/src`(ops·store·sso·errors·commands)로, 명령을 `pnpm tauri dev`·`pnpm test:rust`·`pnpm build:app`으로 고쳤다.
 - **hoka-s3-finder (후속 수정 반영)**: [hoka-s3-finder](/projects/hoka-s3-finder.md)의 설정 위치를 `config.json`으로, 현재 상태를 SSO 값 반영 완료·실제 S3 확인과 맥 빌드 남음으로 고치고, 내려받기(저장 대화상자, `.part` 임시 파일 뒤 교체), 버킷 검사가 로그인보다 먼저인 점, 로그인 링크 허용 주소, 개발 전용 `S3_FINDER_DEV_PROFILE`, CSP `style-src` 설정을 적었다.

@@ -4,7 +4,7 @@ title: hoka-s3-finder
 description: S3 버킷의 파일을 찾고 미리 보고 이름을 바꾸고 지우는 탐색기. Next.js 화면과 Rust 백엔드로 만든 Tauri 데스크톱 앱이다. 기본 설정은 HOKA QA/개발 버킷 두 개.
 tags: [s3, nextjs, tauri, rust, sso]
 status: draft
-generated: { by: claude-code/claude-opus-5-5, at: 2026-12-09T00:00:00Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-12-11T00:00:00Z }
 sources:
   - id: next-config
     resource: ../../next.config.ts
@@ -20,13 +20,25 @@ sources:
     title: Tauri 명령(미리보기·내려받기·로그인)
   - id: tauri-conf
     resource: ../../src-tauri/tauri.conf.json
-    title: Tauri 설정(CSP)
+    title: Tauri 설정(CSP·업데이트 공개 키)
+  - id: theme
+    resource: ../../src/lib/theme.ts
+    title: 테마 저장·적용
+  - id: update
+    resource: ../../src-tauri/src/update.rs
+    title: 켤 때 업데이트 확인
   - id: s3-ops
     resource: ../../src-tauri/src/ops.rs
     title: 이름 바꾸기·삭제 안전장치
   - id: sso
     resource: ../../src-tauri/src/sso.rs
     title: 앱 안 SSO 로그인
+  - id: keys
+    resource: ../../src-tauri/src/keys.rs
+    title: 액세스 키 보관(OS 보안 저장소)
+  - id: login
+    resource: ../../src/app/login.tsx
+    title: 로그인 폼(SSO·액세스 키)
   - id: actions
     resource: ../../src/app/actions.ts
     title: Tauri 명령 호출 래퍼
@@ -55,6 +67,11 @@ Tauri 앱(Next 정적 화면 + Rust 명령)의 기능(목록·검색·미리보�
 - SSO 접속 정보·리전·버킷은 루트 `config.json` 한 파일에만 있다. 화면(`src/config.ts`가 읽어 타입을 붙인다)과 Rust(빌드 때 `include_str!`로 넣는다)가 같이 읽는다. 다른 프로젝트용 빌드는 이 파일만 바꿔 다시 빌드한다(앱 안 설정 화면 없음)[^config].
 - "브라우저에서 열기"는 기본 브라우저로 연다. 열 수 있는 주소는 `src-tauri/capabilities/default.json`에서 AWS 로그인 주소(`*.amazonaws.com`, `*.awsapps.com`, `*.app.aws`)로만 제한한다.
 - 개발 빌드(`pnpm tauri dev`)에서만 `S3_FINDER_DEV_PROFILE=<~/.aws 프로필>`을 주면 SSO 대신 그 프로필로 붙는다. 배포 빌드는 이 값을 무시하고 `~/.aws`를 읽지 않는다[^commands].
+- **설정 창**(상단 바 오른쪽 톱니바퀴): 왼쪽 탭 **화면**(테마: 시스템 설정·라이트·다크, 기본은 시스템 설정)과 **계정**(로그인·로그아웃), 왼쪽 아래에 앱 버전. 열 때는 항상 화면 탭이다. 톱니바퀴 바로 왼쪽의 해/달 버튼은 지금 보이는 테마의 반대(라이트↔다크)로 바꿔 저장한다. 누르면 "시스템 설정"에서 벗어나고, 되돌리려면 화면 탭에서 시스템 설정을 고른다. 아이콘은 CSS가 지금 테마에 맞춰 해·달 중 하나만 보인다[^theme]. 테마는 이 PC의 웹뷰 저장소(`localStorage`의 `theme`)에만 두고, 첫 그리기 전에 `layout.tsx`의 부트 스크립트가 `<html data-theme>`로 넣는다. 다크 색은 Orca 다크(무채색 단계와 반투명 흰 테두리)를 따르고 강조색만 밝은 청록이다. 색은 모두 `globals.css`의 변수에 있고, 다크 값 블록은 "다크 선택"과 "시스템이 다크"용으로 두 번 적혀 있어 함께 고쳐야 한다[^theme].
+- **액세스 키 로그인**: 로그인 폼(메인 배너와 설정 계정 탭 공용)에서 SSO와 액세스 키 중 고른다. 마지막에 고른 방식은 웹뷰 `localStorage`의 `loginMethod`에 둔다[^login]. Access Key ID·Secret Access Key(세션 토큰 없음)를 받아 지금 버킷을 `ListObjectsV2`로 한 번 읽어 보고, 성공할 때만 OS 보안 저장소(윈도우 자격 증명 관리자·맥 키체인, 서비스 `com.hoka.s3-finder`)에 저장한다. 틀린 키·권한 없음은 "키가 맞지 않거나 이 버킷 권한이 없습니다"로 묶는다[^keys][^commands].
+- 한 번에 한 방식만 쓴다. 키로 로그인하면 SSO 토큰을 폐기·삭제하고, SSO로 로그인하거나 로그아웃하면 저장된 키를 지운다. 키가 있으면 S3 접속에 SSO 대신 키를 쓰고, 상단 바에는 `액세스 키 ····끝4자리 · 리전`이 나온다. 저장된 키가 폐기되면(`InvalidAccessKeyId`·`SignatureDoesNotMatch`) 로그인 배너가 다시 뜬다[^commands].
+- **로그아웃**: 확인한 뒤 AWS에 SSO 토큰 폐기(`sso:Logout`)를 요청하고, 실패해도(오프라인·만료) 토큰 파일을 지우고 역할 자격 증명 캐시를 비운다. 브라우저의 AWS 포털 로그인은 앱이 지우지 못해 바로 다시 로그인하면 승인만으로 될 수 있다. 로그인한 기기 목록·원격 로그아웃은 사용자 API가 없어 AWS 관리자 콘솔에서만 된다[^sso].
+- **자동 업데이트**: 배포 빌드는 켤 때 GitHub Releases의 `latest.json`을 보고, 새 버전이 있으면 "업데이트 / 나중에"를 묻는다. 수락하면 받아서 설치하고 다시 시작한다. 업데이트 파일은 Tauri 서명 키로 검증하고(공개 키는 `tauri.conf.json`의 `plugins.updater`), 켤 때 확인 실패는 앱 사용을 막지 않고 조용히 넘어가며, 수락한 뒤 받기·설치가 실패하면 "업데이트 실패" 창으로 알린다. 개발 빌드는 확인하지 않는다[^update][^tauri-conf].
 
 # 버킷 (HOKA 기본값)
 
@@ -95,11 +112,12 @@ S3에는 폴더가 없다. 폴더 = `/`로 끝나는 key 접두어이고, 폴더
 | `src-tauri/src/ops.rs` | `Store` 트레이트, 이름 바꾸기·삭제(안전장치 전부) |
 | `src-tauri/src/store.rs` | AWS SDK로 `Store` 구현 |
 | `src-tauri/src/sso.rs` | SSO 기기 인증, 토큰 파일, 역할 자격 증명 |
+| `src-tauri/src/keys.rs` | 액세스 키를 OS 보안 저장소에 저장·읽기·삭제 |
 | `src-tauri/src/errors.rs` | 예외 → 화면 메시지(`auth`면 로그인 배너) |
-| `src-tauri/src/commands.rs` | 화면이 부르는 Tauri 명령 7개(목록·미리보기·이름 바꾸기·삭제·로그인 시작·완료·내려받기) |
+| `src-tauri/src/commands.rs` | 화면이 부르는 Tauri 명령 10개(목록·미리보기·이름 바꾸기·삭제·SSO 로그인 시작·완료·키 로그인·키 끝자리·로그아웃·내려받기) |
 | `src/lib/view.ts` | 폴더 보기·검색·정렬·표시 형식 |
 | `src/app/actions.ts` | Tauri 명령 호출 래퍼(목록·미리보기·이름 바꾸기·삭제·로그인·내려받기). 오류는 던지지 않고 결과 값으로 돌려준다[^actions] |
-| `src/app/explorer.tsx` 외 | 화면(`detail-panel.tsx`, `entry-dialogs.tsx`) |
+| `src/app/explorer.tsx` 외 | 화면(`detail-panel.tsx`, `entry-dialogs.tsx`, `settings-dialog.tsx`, `login.tsx`) |
 
 # 명령
 
@@ -119,5 +137,9 @@ pnpm lint
 [^tauri-conf]: src-tauri/tauri.conf.json
 [^s3-ops]: src-tauri/src/ops.rs
 [^sso]: src-tauri/src/sso.rs
+[^update]: src-tauri/src/update.rs
+[^theme]: src/lib/theme.ts
+[^keys]: src-tauri/src/keys.rs
+[^login]: src/app/login.tsx
 [^actions]: src/app/actions.ts
 [^spec]: docs/superpowers/specs/2026-12-04-s3-explorer-design.md

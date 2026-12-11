@@ -25,6 +25,8 @@ aws-config = { version = "1", default-features = false, features = ["behavior-ve
 aws-sdk-sso = "1"
 aws-sdk-ssooidc = "1"
 dirs = "6"
+tauri-plugin-updater = "2"
+keyring = { version = "3", features = ["windows-native", "apple-native"] }
 
 
 [dev-dependencies]

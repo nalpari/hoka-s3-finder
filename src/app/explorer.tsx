@@ -3,11 +3,13 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { CONFIG } from '@/config';
 import type { Bucket } from '@/lib/buckets';
-import { openUrl } from '@tauri-apps/plugin-opener';
 import { fmtDate, fmtSize, folderEntries, parentOf, previewKind, searchEntries, sortEntries, type Entry, type S3Item, type SortKey } from '@/lib/view';
-import { finishLoginAction, listItems, startLoginAction } from './actions';
+import { keyTailAction, listItems } from './actions';
 import { DetailPanel } from './detail-panel';
 import { DeleteDialog, RenameDialog } from './entry-dialogs';
+import { LoginForm } from './login';
+import { SettingsDialog } from './settings-dialog';
+import { applyTheme, savedTheme, toggleTheme } from '@/lib/theme';
 
 // 화면 기준: docs/design/s3-explorer.html (마크업·클래스 이름을 그대로 쓴다)
 
@@ -25,6 +27,11 @@ const ICON = {
   search: <svg viewBox="0 0 16 16" {...line}><circle cx="7" cy="7" r="5" /><path d="m11 11 3.5 3.5" /></svg>,
   refresh: <svg viewBox="0 0 16 16" {...line}><path d="M13.5 8a5.5 5.5 0 1 1-1.6-3.9M13.5 2v3.5H10" /></svg>,
   warning: <svg viewBox="0 0 16 16" {...line}><path d="M8 1.8 15 14H1z" /><path d="M8 6v3.5M8 11.6v.4" /></svg>,
+  // 톱니바퀴(lucide settings, ISC). 24 격자라 선 굵기를 키워 16px에서 다른 아이콘(1.5px)과 맞춘다.
+  // 해·달(lucide sun·moon, ISC). 둘 다 그리고 CSS가 지금 테마에 맞는 쪽만 보인다.
+  sun: <svg className="sun" viewBox="0 0 24 24" {...line} strokeWidth={2.25}><circle cx="12" cy="12" r="4" /><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" /></svg>,
+  moon: <svg className="moon" viewBox="0 0 24 24" {...line} strokeWidth={2.25}><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" /></svg>,
+  settings: <svg viewBox="0 0 24 24" {...line} strokeWidth={2.25}><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z" /><circle cx="12" cy="12" r="3" /></svg>,
 };
 const sortIcon = (dir: Sort['dir']) => (
   <svg viewBox="0 0 12 12" {...line}><path d={dir === 'asc' ? 'M3 7.5 6 4.5l3 3' : 'M3 4.5 6 7.5l3-3'} /></svg>
@@ -42,6 +49,8 @@ export default function Explorer() {
   const [selected, setSelected] = useState<string | null>(null);
   const [showDetail, setShowDetail] = useState(false);
   const [dialog, setDialog] = useState<{ kind: 'rename' | 'delete'; entry: Entry } | null>(null);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [keyTail, setKeyTail] = useState<string | null>(null);
   const [toast, setToast] = useState({ text: '', show: false });
   const toastTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const searchRef = useRef<HTMLInputElement>(null);
@@ -49,6 +58,7 @@ export default function Explorer() {
 
   useEffect(() => {
     let cancelled = false;
+    keyTailAction().then(r => { if (!cancelled && r.ok) setKeyTail(r.data); });
     listItems(bucket.name).then(r => {
       if (cancelled) return;
       if (r.ok) {
@@ -75,6 +85,9 @@ export default function Explorer() {
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
   }, []);
+
+  // 화면 색은 layout의 부트 스크립트가 이미 넣었고, 여기서는 창 제목 표시줄 테마를 맞춘다.
+  useEffect(() => { applyTheme(savedTheme()); }, []);
 
   // 좁은 화면에서 목록 ↔ 상세 전환(시안 CSS가 body.show-detail을 본다)
   useEffect(() => { document.body.classList.toggle('show-detail', showDetail); }, [showDetail]);
@@ -112,6 +125,10 @@ export default function Explorer() {
 
   const entries = view === 'ok' ? sortEntries(query ? searchEntries(items, query) : folderEntries(items, prefix), sort.by, sort.dir) : [];
   const selectedEntry = view === 'ok' && selected ? folderEntries(items, parentOf(selected)).find(e => e.key === selected) ?? null : null;
+
+  const who = keyTail
+    ? `액세스 키 ····${keyTail} · ${CONFIG.region}`
+    : `${CONFIG.sso.accountId} · ${CONFIG.sso.roleName} · ${CONFIG.region}`;
 
   const parts = prefix.split('/').filter(Boolean);
   const crumbs: ReactNode[] = [<button key="root" type="button" onClick={() => enter('')}>{bucket.name}</button>];
@@ -202,11 +219,20 @@ export default function Explorer() {
             value={queryInput} onChange={ev => setQueryInput(ev.target.value)} />
           <kbd>/</kbd>
         </div>
-        <div className="bar-end">{CONFIG.sso.accountId} · {CONFIG.sso.roleName} · {CONFIG.region}</div>
+        <div className="bar-end">
+          <span className="who">{who}</span>
+          <button className="btn ghost icon-btn theme-btn" type="button" aria-label="라이트·다크 전환" title="라이트·다크 전환" onClick={toggleTheme}>{ICON.sun}{ICON.moon}</button>
+          <button className="btn ghost icon-btn" type="button" aria-label="설정" title="설정" onClick={() => setSettingsOpen(true)}>{ICON.settings}</button>
+        </div>
       </header>
 
       <main className="sheet">
-        {view === 'auth' && <LoginBanner onLoggedIn={refresh} />}
+        {view === 'auth' && (
+          <div className="banner" role="alert">
+            {ICON.warning}
+            <LoginForm bucket={bucket.name} prompt="AWS 로그인이 없거나 만료됐습니다." onLoggedIn={refresh} />
+          </div>
+        )}
         {error && (
           <div className="banner error" role="alert">
             {ICON.warning}
@@ -269,49 +295,21 @@ export default function Explorer() {
           }} />
       )}
 
-      <div className={toast.show ? 'toast show' : 'toast'} role="status">{toast.text}</div>
-    </div>
-  );
-}
-
-// 처음 실행(토큰 없음)과 만료가 같은 배너. 링크는 사용자가 누르므로 팝업 차단에 걸리지 않는다.
-function LoginBanner({ onLoggedIn }: { onLoggedIn(): void }) {
-  const [phase, setPhase] = useState<'idle' | 'starting' | 'waiting'>('idle');
-  const [code, setCode] = useState<{ userCode: string; verificationUriComplete: string } | null>(null);
-  const [message, setMessage] = useState<string | null>(null);
-
-  async function login() {
-    setPhase('starting');
-    setMessage(null);
-    const started = await startLoginAction();
-    if (!started.ok) {
-      setMessage(started.message);
-      setPhase('idle');
-      return;
-    }
-    setCode(started.data);
-    setPhase('waiting');
-    const done = await finishLoginAction();
-    if (done.ok) return onLoggedIn();
-    setMessage(done.message);
-    setCode(null);
-    setPhase('idle');
-  }
-
-  return (
-    <div className="banner" role="alert">
-      {ICON.warning}
-      {phase === 'waiting' && code ? (
-        <>
-          <p>브라우저에서 로그인을 마치세요. 확인 코드 <code>{code.userCode}</code>{message && <><br />{message}</>}</p>
-          <a className="btn" href={code.verificationUriComplete} onClick={e => { e.preventDefault(); openUrl(code.verificationUriComplete).catch(err => setMessage(String(err))); }}>브라우저에서 열기</a>
-        </>
-      ) : (
-        <>
-          <p>{message ?? 'AWS 로그인이 없거나 만료됐습니다.'}</p>
-          <button className="btn" type="button" onClick={login} disabled={phase === 'starting'}>로그인</button>
-        </>
+      {settingsOpen && (
+        <SettingsDialog who={who} keyMode={keyTail !== null} loggedIn={view !== 'auth'} bucket={bucket.name}
+          onClose={() => setSettingsOpen(false)} onLoggedIn={refresh}
+          onLoggedOut={() => {
+            setSettingsOpen(false);
+            setKeyTail(null);
+            setItems([]);
+            setSelected(null);
+            setShowDetail(false);
+            setView('auth');
+            showToast('로그아웃했습니다');
+          }} />
       )}
+
+      <div className={toast.show ? 'toast show' : 'toast'} role="status">{toast.text}</div>
     </div>
   );
 }

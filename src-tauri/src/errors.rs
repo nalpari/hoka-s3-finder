@@ -25,7 +25,8 @@ impl<E: ProvideErrorMetadata, R> From<SdkError<E, R>> for AppError {
   }
 }
 
-const LOGIN_REQUIRED: [&str; 3] = ["UnauthorizedException", "ExpiredToken", "ExpiredTokenException"];
+// 뒤의 둘은 저장된 액세스 키가 폐기·변경된 경우: 다시 로그인하게 한다.
+const LOGIN_REQUIRED: [&str; 5] = ["UnauthorizedException", "ExpiredToken", "ExpiredTokenException", "InvalidAccessKeyId", "SignatureDoesNotMatch"];
 
 // 명령 오류를 화면에 보여 줄 실패 값으로.
 pub fn to_failure(e: &AppError, context: &str) -> Failure {
@@ -69,7 +70,7 @@ mod tests {
 
   #[test]
   fn login_required_names_set_auth() {
-    for e in [AppError::LoginRequired, aws("UnauthorizedException"), aws("ExpiredToken"), aws("ExpiredTokenException")] {
+    for e in [AppError::LoginRequired, aws("UnauthorizedException"), aws("ExpiredToken"), aws("ExpiredTokenException"), aws("InvalidAccessKeyId"), aws("SignatureDoesNotMatch")] {
       let f = to_failure(&e, "목록");
       assert!(f.auth);
       assert!(f.message.contains("로그인"));
