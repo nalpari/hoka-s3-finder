@@ -1,9 +1,9 @@
 12008b780d308e16b20fd754d71ad7c4d25f71f9 config.json
 9e3d33d9861a1f62a07cee066e48750a46b492a8 next.config.ts
-244dd21569aa744d06b15d9cc6a841b217dbb134 package.json
+155f20ba0b9857e0e52222a9e91b52ebdb16a21d package.json
 502406b4eda73fa30dafae86da100dc1197e0c93 src-tauri/.gitignore
-6dc6caf363dcffbf64136c8d5b9cfffc0e9e481b src-tauri/Cargo.lock
-cae246989e04b816c03ebde2ee39f0f229a1575e src-tauri/Cargo.toml
+964ce6f6e75b31e3813f1656d9fa3f924a96ef64 src-tauri/Cargo.lock
+37603123391b29a3f5382b1dcf1996d2683303f6 src-tauri/Cargo.toml
 795b9b7c83dbfc6bf454958eef78f93e211703d2 src-tauri/build.rs
 5be4478629228cf05edba6e82dcac896342224b0 src-tauri/capabilities/default.json
 d3a8f15d79bca45e69d637256f0189bb143c9aa4 src-tauri/icons/128x128.png
@@ -37,7 +37,7 @@ f7ac575d622c336f4b49666d3e7a7d7bd113f93c src-tauri/tests/opener_scope.rs
 ba323e29822971bee96a172dbf09484662899856 src/app/actions.ts
 01234dbaf6a9a6d9ce27576da0fdc3120d783ca5 src/app/detail-panel.tsx
 76f8bb683046e4993f75200def7177e4ec925232 src/app/entry-dialogs.tsx
-5339ee1cd77bae480cb10d6300686a4bbf0b2fca src/app/explorer.tsx
+53963698ae5b38e76a3e5011e3409c5af9f0ab88 src/app/explorer.tsx
 af98450595e8b8efd9e505cddc5ed705b665a4d8 src/app/favicon.ico
 6789ce72b9e099c2b9187718a02ca081e42df5ef src/app/globals.css
 489e5eef9f12b87580c4e31be86bc9009268ab3d src/app/layout.tsx
