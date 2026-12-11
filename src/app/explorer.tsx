@@ -180,7 +180,7 @@ export default function Explorer() {
       <tr className="sr"><td>목록을 불러오는 중</td></tr>
     </>;
   } else if (view === 'auth') {
-    rows = <tr className="empty-row"><td colSpan={3}><strong>목록을 불러오지 못했습니다</strong>로그인한 뒤 새로고침하면 다시 불러옵니다.</td></tr>;
+    rows = <tr className="empty-row"><td colSpan={3}><strong>로그인되어 있지 않아 표시할 파일이 없습니다</strong>위에서 로그인하면 파일 목록을 불러옵니다.</td></tr>;
   } else if (entries.length === 0) {
     rows = query
       ? <tr className="empty-row"><td colSpan={3}><strong>‘{query}’ 가 들어간 key 가 없습니다</strong>대소문자는 구분하지 않습니다. 경로의 일부(예: main-display, 2026/11)로도 찾을 수 있습니다.</td></tr>
