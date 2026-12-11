@@ -110,7 +110,12 @@ jobs:
               "darwin-aarch64": {signature: ($mac | rtrimstr("\n")), url: "\($base)/HOKA-S3-Finder-mac-arm64.app.tar.gz"}
             }}' > latest.json
           cat latest.json
-      - name: GitHub Release 만들기
-        run: gh release create "$GITHUB_REF_NAME" artifacts/* --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --generate-notes
+      - name: GitHub Release 만들기(화면에서 먼저 만든 Release면 파일만 올린다)
+        run: |
+          if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" artifacts/* --repo "$GITHUB_REPOSITORY" --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" artifacts/* --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --generate-notes
+          fi
         env:
           GH_TOKEN: ${{ github.token }}
