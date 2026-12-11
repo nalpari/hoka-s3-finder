@@ -1,9 +1,9 @@
 12008b780d308e16b20fd754d71ad7c4d25f71f9 config.json
 9e3d33d9861a1f62a07cee066e48750a46b492a8 next.config.ts
-155f20ba0b9857e0e52222a9e91b52ebdb16a21d package.json
+5be35b1523022cba1eb27a9e6e4cd007521a18bb package.json
 502406b4eda73fa30dafae86da100dc1197e0c93 src-tauri/.gitignore
-964ce6f6e75b31e3813f1656d9fa3f924a96ef64 src-tauri/Cargo.lock
-37603123391b29a3f5382b1dcf1996d2683303f6 src-tauri/Cargo.toml
+047fca85fc73c5d82ee9923f5a1f5c9170f1877a src-tauri/Cargo.lock
+b502f9dbc132675f23a7bd0338989b9461b699f5 src-tauri/Cargo.toml
 795b9b7c83dbfc6bf454958eef78f93e211703d2 src-tauri/build.rs
 5be4478629228cf05edba6e82dcac896342224b0 src-tauri/capabilities/default.json
 d3a8f15d79bca45e69d637256f0189bb143c9aa4 src-tauri/icons/128x128.png
