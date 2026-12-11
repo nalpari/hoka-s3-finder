@@ -9,7 +9,7 @@ import { DetailPanel } from './detail-panel';
 import { DeleteDialog, RenameDialog } from './entry-dialogs';
 import { LoginForm } from './login';
 import { SettingsDialog } from './settings-dialog';
-import { applyTheme, savedTheme } from '@/lib/theme';
+import { applyTheme, savedTheme, toggleTheme } from '@/lib/theme';
 
 // 화면 기준: docs/design/s3-explorer.html (마크업·클래스 이름을 그대로 쓴다)
 
@@ -28,6 +28,9 @@ const ICON = {
   refresh: <svg viewBox="0 0 16 16" {...line}><path d="M13.5 8a5.5 5.5 0 1 1-1.6-3.9M13.5 2v3.5H10" /></svg>,
   warning: <svg viewBox="0 0 16 16" {...line}><path d="M8 1.8 15 14H1z" /><path d="M8 6v3.5M8 11.6v.4" /></svg>,
   // 톱니바퀴(lucide settings, ISC). 24 격자라 선 굵기를 키워 16px에서 다른 아이콘(1.5px)과 맞춘다.
+  // 해·달(lucide sun·moon, ISC). 둘 다 그리고 CSS가 지금 테마에 맞는 쪽만 보인다.
+  sun: <svg className="sun" viewBox="0 0 24 24" {...line} strokeWidth={2.25}><circle cx="12" cy="12" r="4" /><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" /></svg>,
+  moon: <svg className="moon" viewBox="0 0 24 24" {...line} strokeWidth={2.25}><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" /></svg>,
   settings: <svg viewBox="0 0 24 24" {...line} strokeWidth={2.25}><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z" /><circle cx="12" cy="12" r="3" /></svg>,
 };
 const sortIcon = (dir: Sort['dir']) => (
@@ -218,6 +221,7 @@ export default function Explorer() {
         </div>
         <div className="bar-end">
           <span className="who">{who}</span>
+          <button className="btn ghost icon-btn theme-btn" type="button" aria-label="라이트·다크 전환" title="라이트·다크 전환" onClick={toggleTheme}>{ICON.sun}{ICON.moon}</button>
           <button className="btn ghost icon-btn" type="button" aria-label="설정" title="설정" onClick={() => setSettingsOpen(true)}>{ICON.settings}</button>
         </div>
       </header>

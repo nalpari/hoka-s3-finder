@@ -24,6 +24,13 @@ export function applyTheme(t: Theme) {
   getCurrentWindow().setTheme(t === 'system' ? null : t).catch(() => {});
 }
 
+// 상단 바 해/달 버튼: 지금 보이는 테마의 반대로 바꿔 저장한다(시스템 설정에서 벗어남).
+export function toggleTheme() {
+  const t = savedTheme();
+  const dark = t === 'dark' || (t === 'system' && matchMedia('(prefers-color-scheme: dark)').matches);
+  saveTheme(dark ? 'light' : 'dark');
+}
+
 export function saveTheme(t: Theme) {
   try {
     if (t === 'system') localStorage.removeItem(KEY);

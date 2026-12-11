@@ -292,6 +292,14 @@ form.busy .progress i { width: 40%; animation: indeterminate 1.1s ease-in-out in
 .icon-btn { width: 32px; padding: 0; background: transparent; color: var(--muted); }
 .icon-btn:hover { color: var(--text); }
 .icon-btn svg { width: 16px; height: 16px; }
+/* 해/달: 라이트면 달(누르면 다크), 다크면 해(누르면 라이트). 다크 조건은 아래 다크 블록과 같다 */
+.theme-btn .sun { display: none; }
+:root[data-theme="dark"] .theme-btn .sun { display: block; }
+:root[data-theme="dark"] .theme-btn .moon { display: none; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .theme-btn .sun { display: block; }
+  :root:not([data-theme="light"]) .theme-btn .moon { display: none; }
+}
 
 /* 설정 창 */
 .settings section { display: flex; flex-direction: column; gap: 8px; }
