@@ -1,4 +1,5 @@
 import { invoke } from '@tauri-apps/api/core';
+import type { Bucket } from '@/lib/buckets';
 import type { S3Item } from '@/lib/view';
 
 export type ActionResult<T> = { ok: true; data: T } | { ok: false; message: string; auth: boolean };
@@ -27,7 +28,8 @@ export const deleteAction = (bucket: string, key: string) => call<number>('delet
 export const startLoginAction = () => call<{ userCode: string; verificationUriComplete: string }>('start_login');
 export const finishLoginAction = () => call<null>('finish_login');
 export const logoutAction = () => call<null>('logout');
-export const keyLoginAction = (accessKeyId: string, secretAccessKey: string, bucket: string) =>
-  call<null>('key_login', { accessKeyId, secretAccessKey, bucket });
-export const keyTailAction = () => call<string | null>('key_tail');
+export const keyLoginAction = (accessKeyId: string, secretAccessKey: string) => call<null>('key_login', { accessKeyId, secretAccessKey });
+// SSO면 null, 액세스 키면 키 ID 끝 4자리와 그 키로 찾은 버킷
+export type KeyAccount = { tail: string; buckets: Bucket[] };
+export const keyAccountAction = () => call<KeyAccount | null>('key_account');
 export const downloadAction = (bucket: string, key: string, path: string) => call<null>('download_object', { bucket, key, path });

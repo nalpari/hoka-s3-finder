@@ -5,7 +5,7 @@
 ## 브랜치와 배포 흐름
 
 - 작업은 `feat/tauri`에 커밋·푸시한다. `main`에는 직접 푸시하지 않고 `feat/tauri` → `main` PR만 연다(pr_agent 리뷰가 PR에서 돈다).
-- 배포: `main` → `release` PR 병합 → `release`에 `v<package.json 버전>` 태그 푸시 → `release.yml`이 빌드·GitHub Release 생성.
+- 배포: `main` → `release` PR 병합 → `release`에 `v<package.json 버전>` 태그 푸시 → `release.yml`이 빌드·GitHub Release 생성. GitHub 화면에서 Release(새 태그 `v<버전>`, 대상 `release`)를 먼저 만들어도 되고, 그러면 워크플로가 설치 파일·`latest.json`을 그 Release에 올린다.
 
 ## 버전
 
