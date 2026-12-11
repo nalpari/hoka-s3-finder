@@ -27,4 +27,7 @@ export const deleteAction = (bucket: string, key: string) => call<number>('delet
 export const startLoginAction = () => call<{ userCode: string; verificationUriComplete: string }>('start_login');
 export const finishLoginAction = () => call<null>('finish_login');
 export const logoutAction = () => call<null>('logout');
+export const keyLoginAction = (accessKeyId: string, secretAccessKey: string, bucket: string) =>
+  call<null>('key_login', { accessKeyId, secretAccessKey, bucket });
+export const keyTailAction = () => call<string | null>('key_tail');
 export const downloadAction = (bucket: string, key: string, path: string) => call<null>('download_object', { bucket, key, path });

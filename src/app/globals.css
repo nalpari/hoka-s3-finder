@@ -304,6 +304,31 @@ form.busy .progress i { width: 40%; animation: indeterminate 1.1s ease-in-out in
 .account { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .confirm { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .confirm p { flex: 1 1 200px; }
+/* 설정 창: 왼쪽 세로 탭 + 오른쪽 내용, 탭을 바꿔도 크기가 그대로 */
+.settings-body { display: grid; grid-template-columns: 120px 1fr; gap: 20px; height: 260px; }
+.tabs { display: flex; flex-direction: column; gap: 2px; padding-right: 12px; border-right: 1px solid var(--rule); }
+.tabs button { padding: 6px 10px; border: 0; border-radius: 6px; background: transparent; color: var(--muted); text-align: left; cursor: pointer; }
+.tabs button:hover { color: var(--text); }
+.tabs button[aria-selected="true"] { background: var(--active); color: var(--text); font-weight: 500; }
+.tabs button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.settings .panel { min-width: 0; overflow: auto; }
+
+/* 로그인(배너·설정 계정 탭 공용): SSO / 액세스 키 */
+.login { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 10px; }
+.login p { margin: 0; }
+.login .btn { margin-left: 0; }
+.login-row { display: flex; align-items: center; gap: 8px 12px; flex-wrap: wrap; }
+.login-row p { flex: 1 1 200px; }
+/* 설정 창은 좁다: 방식 선택 / 입력칸 두 개 / 버튼을 줄마다 */
+.settings .login-row:has(label.field) { display: grid; grid-template-columns: 1fr 1fr; }
+.settings .login-row:has(label.field) :is(.seg, .btn) { grid-column: 1 / -1; justify-self: start; }
+.settings .login-row label.field { max-width: none; }
+.banner:has(.login) { align-items: flex-start; }
+.banner:has(.login) > svg { margin-top: 3px; }
+.login-row:has(label.field) { align-items: flex-end; }
+.login .seg { align-self: auto; }
+.login-row label.field { flex: 1 1 180px; max-width: 280px; }
+.login-row label.field input { width: 100%; }
 
 /* ── 다크 테마 (설정에서 "다크", 또는 "시스템"인데 OS가 다크일 때) ──
    Orca 다크를 따른다: 무채색 단계(#0a0a0a → #171717 → #262626 → #404040)와 반투명 흰 테두리.
