@@ -2,6 +2,7 @@
 
 ## 2026-12-11
 
+- **hoka-s3-finder (설치 훅 리뷰 반영)**: [hoka-s3-finder](/projects/hoka-s3-finder.md) 설치 훅 설명에 남은 `.old` 파일은 다음 업데이트 때 지우는 점과 설치 실패 시 되돌리기를 적었다.
 - **hoka-s3-finder (McAfee 업데이트 막힘 우회 반영)**: [hoka-s3-finder](/projects/hoka-s3-finder.md) 자동 업데이트 항목에 McAfee가 `app.exe`를 쥐어 설치 전 검사가 멈추는 문제와, 업데이트 모드에서만 기존 exe를 옮기는 설치 훅을 적었다.
 - **hoka-s3-finder (PR #4 리뷰 반영)**: [hoka-s3-finder](/projects/hoka-s3-finder.md) 키 로그인 항목에 "IAM 권한에 따름" 표시, 늦게 온 버킷 목록 버리기, 목록 실패 시 예전 파일 비우기를 적었다.
 - **hoka-s3-finder (키 로그인 버킷 목록 반영)**: [hoka-s3-finder](/projects/hoka-s3-finder.md)에 키 로그인이 `ListBuckets`로 키의 버킷을 읽어 `config.json` 대신 쓰고(목록 권한이 없거나 비면 로그인 불가), 버킷별 리전, 쓰기는 IAM에 맡기는 점을 적었다.

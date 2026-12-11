@@ -73,7 +73,7 @@ Tauri 앱(Next 정적 화면 + Rust 명령)의 기능(목록·검색·미리보�
 - 한 번에 한 방식만 쓴다. 키로 로그인하면 SSO 토큰을 폐기·삭제하고, SSO로 로그인하거나 로그아웃하면 저장된 키를 지운다. 키가 있으면 S3 접속에 SSO 대신 키를 쓰고, 상단 바에는 `액세스 키 ····끝4자리 · 지금 버킷 리전`이 나온다. 저장된 키가 폐기되면(`InvalidAccessKeyId`·`SignatureDoesNotMatch`) 로그인 배너가 다시 뜬다[^commands].
 - **로그아웃**: 확인한 뒤 AWS에 SSO 토큰 폐기(`sso:Logout`)를 요청하고, 실패해도(오프라인·만료) 토큰 파일을 지우고 역할 자격 증명 캐시를 비운다. 브라우저의 AWS 포털 로그인은 앱이 지우지 못해 바로 다시 로그인하면 승인만으로 될 수 있다. 로그인한 기기 목록·원격 로그아웃은 사용자 API가 없어 AWS 관리자 콘솔에서만 된다[^sso].
 - **자동 업데이트**: 배포 빌드는 켤 때 GitHub Releases의 `latest.json`을 보고, 새 버전이 있으면 "업데이트 / 나중에"를 묻는다. 수락하면 받아서 설치하고 다시 시작한다. 업데이트 파일은 Tauri 서명 키로 검증하고(공개 키는 `tauri.conf.json`의 `plugins.updater`), 켤 때 확인 실패는 앱 사용을 막지 않고 조용히 넘어가며, 수락한 뒤 받기·설치가 실패하면 "업데이트 실패" 창으로 알린다. 개발 빌드는 확인하지 않는다[^update][^tauri-conf].
-- 윈도우 설치 프로그램은 설치 전에 Restart Manager로 `app.exe`를 쥔 프로세스를 찾고, 닫을 수 없는 프로세스가 있으면 "Insufficient permissions to close"로 멈춘다. 회사 PC의 McAfee(Framework Host)가 앱을 켜고 끈 직후 `app.exe`를 읽기로 쥐어 업데이트가 막혔다. 그래서 설치 훅(`src-tauri/windows/hooks.nsh`)이 앱 안 업데이트(`/UPDATE`)일 때만 기존 exe를 `app.exe.<시각>.old`로 옮겨 검사를 통과시키고, 설치 뒤 지운다(못 지우면 재부팅 때). 직접 실행한 설치·삭제는 원래 검사를 그대로 거친다[^tauri-conf].
+- 윈도우 설치 프로그램은 설치 전에 Restart Manager로 `app.exe`를 쥔 프로세스를 찾고, 닫을 수 없는 프로세스가 있으면 "Insufficient permissions to close"로 멈춘다. 회사 PC의 McAfee(Framework Host)가 앱을 켜고 끈 직후 `app.exe`를 읽기로 쥐어 업데이트가 막혔다. 그래서 설치 훅(`src-tauri/windows/hooks.nsh`)이 앱 안 업데이트(`/UPDATE`)일 때만 기존 exe를 `app.exe.<시각>.old`로 옮겨 검사를 통과시키고, 설치 뒤 지운다(못 지우면 다음 업데이트 때. 사용자별 설치라 재부팅 삭제 예약은 못 한다). 새 exe를 못 쓰고 설치가 실패하면 `.onInstFailed`가 옮긴 exe를 되돌린다. 직접 실행한 설치·삭제는 원래 검사를 그대로 거친다[^tauri-conf].
 
 # 버킷 (HOKA 기본값)
 

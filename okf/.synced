@@ -34,7 +34,7 @@ efcac19bbbec5a2d6645bff1ad1ca72a7cf6025b src-tauri/src/store.rs
 f4fe9e8482e4a9869bd333ce51e5882792f9a212 src-tauri/src/update.rs
 378f17cc478b66c4afae922c8c0a6cbe64479598 src-tauri/tauri.conf.json
 f7ac575d622c336f4b49666d3e7a7d7bd113f93c src-tauri/tests/opener_scope.rs
-d37d385ae769a5d15cc0f701da6507b1f781c337 src-tauri/windows/hooks.nsh
+52ce6f1552798d8af74e210c8272b218ac7d9482 src-tauri/windows/hooks.nsh
 ba323e29822971bee96a172dbf09484662899856 src/app/actions.ts
 01234dbaf6a9a6d9ce27576da0fdc3120d783ca5 src/app/detail-panel.tsx
 76f8bb683046e4993f75200def7177e4ec925232 src/app/entry-dialogs.tsx
