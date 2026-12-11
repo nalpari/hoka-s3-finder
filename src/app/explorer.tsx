@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { CONFIG } from '@/config';
 import type { Bucket } from '@/lib/buckets';
 import { fmtDate, fmtSize, folderEntries, parentOf, previewKind, searchEntries, sortEntries, type Entry, type S3Item, type SortKey } from '@/lib/view';
-import { keyTailAction, listItems } from './actions';
+import { keyAccountAction, listItems, type KeyAccount } from './actions';
 import { DetailPanel } from './detail-panel';
 import { DeleteDialog, RenameDialog } from './entry-dialogs';
 import { LoginForm } from './login';
@@ -37,8 +37,12 @@ const sortIcon = (dir: Sort['dir']) => (
   <svg viewBox="0 0 12 12" {...line}><path d={dir === 'asc' ? 'M3 7.5 6 4.5l3 3' : 'M3 4.5 6 7.5l3-3'} /></svg>
 );
 
+// 고른 버킷이 지금 목록에 없으면(로그인 방식이 바뀐 경우) 첫 버킷
+const pickBucket = (list: readonly Bucket[], name: string | null) => list.find(b => b.name === name) ?? list[0];
+
 export default function Explorer() {
-  const [bucket, setBucket] = useState<Bucket>(CONFIG.buckets[0]);
+  const [picked, setPicked] = useState<string | null>(null);
+  const [account, setAccount] = useState<KeyAccount | null>(null);
   const [items, setItems] = useState<S3Item[]>([]);
   const [view, setView] = useState<ViewState>('loading');
   const [reload, setReload] = useState(0);
@@ -50,16 +54,22 @@ export default function Explorer() {
   const [showDetail, setShowDetail] = useState(false);
   const [dialog, setDialog] = useState<{ kind: 'rename' | 'delete'; entry: Entry } | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [keyTail, setKeyTail] = useState<string | null>(null);
   const [toast, setToast] = useState({ text: '', show: false });
   const toastTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const searchRef = useRef<HTMLInputElement>(null);
   const query = queryInput.trim();
+  // 액세스 키면 그 키로 찾은 버킷, SSO면 config.json 버킷
+  const buckets = account?.buckets ?? CONFIG.buckets;
+  const bucket = pickBucket(buckets, picked);
 
+  // 버킷 목록을 먼저 읽고(키 로그인이면 키로 매번 새로) 그 버킷의 파일 목록을 읽는다.
   useEffect(() => {
     let cancelled = false;
-    keyTailAction().then(r => { if (!cancelled && r.ok) setKeyTail(r.data); });
-    listItems(bucket.name).then(r => {
+    (async () => {
+      const acc = await keyAccountAction();
+      if (cancelled) return;
+      if (acc.ok) setAccount(acc.data);
+      const r = acc.ok ? await listItems(pickBucket(acc.data?.buckets ?? CONFIG.buckets, picked).name) : acc;
       if (cancelled) return;
       if (r.ok) {
         setItems(r.data);
@@ -71,9 +81,9 @@ export default function Explorer() {
         setError(r.message);
         setView('ok');
       }
-    });
+    })();
     return () => { cancelled = true; };
-  }, [bucket, reload]);
+  }, [picked, reload]);
 
   useEffect(() => {
     const onKey = (ev: KeyboardEvent) => {
@@ -114,7 +124,7 @@ export default function Explorer() {
     }
   };
   const changeBucket = (name: string) => {
-    setBucket(CONFIG.buckets.find(b => b.name === name)!);
+    setPicked(name);
     setPrefix('');
     setQueryInput('');
     setSelected(null);
@@ -126,8 +136,8 @@ export default function Explorer() {
   const entries = view === 'ok' ? sortEntries(query ? searchEntries(items, query) : folderEntries(items, prefix), sort.by, sort.dir) : [];
   const selectedEntry = view === 'ok' && selected ? folderEntries(items, parentOf(selected)).find(e => e.key === selected) ?? null : null;
 
-  const who = keyTail
-    ? `액세스 키 ····${keyTail} · ${CONFIG.region}`
+  const who = account
+    ? `액세스 키 ····${account.tail} · ${bucket.region ?? CONFIG.region}`
     : `${CONFIG.sso.accountId} · ${CONFIG.sso.roleName} · ${CONFIG.region}`;
 
   const parts = prefix.split('/').filter(Boolean);
@@ -207,7 +217,7 @@ export default function Explorer() {
           <div className="bucket">
             <label className="sr" htmlFor="bucket">버킷</label>
             <select id="bucket" value={bucket.name} onChange={ev => changeBucket(ev.target.value)}>
-              {CONFIG.buckets.map(b => <option key={b.name}>{b.name}</option>)}
+              {buckets.map(b => <option key={b.name}>{b.name}</option>)}
             </select>
             <span className="pill">{bucket.writable ? <>{ICON.pen}쓰기 가능</> : <>{ICON.lock}읽기 전용</>}</span>
           </div>
@@ -230,7 +240,7 @@ export default function Explorer() {
         {view === 'auth' && (
           <div className="banner" role="alert">
             {ICON.warning}
-            <LoginForm bucket={bucket.name} prompt="AWS 로그인이 없거나 만료됐습니다." onLoggedIn={refresh} />
+            <LoginForm prompt="AWS 로그인이 없거나 만료됐습니다." onLoggedIn={refresh} />
           </div>
         )}
         {error && (
@@ -296,11 +306,11 @@ export default function Explorer() {
       )}
 
       {settingsOpen && (
-        <SettingsDialog who={who} keyMode={keyTail !== null} loggedIn={view !== 'auth'} bucket={bucket.name}
+        <SettingsDialog who={who} keyMode={account !== null} loggedIn={view !== 'auth'}
           onClose={() => setSettingsOpen(false)} onLoggedIn={refresh}
           onLoggedOut={() => {
             setSettingsOpen(false);
-            setKeyTail(null);
+            setAccount(null);
             setItems([]);
             setSelected(null);
             setShowDetail(false);

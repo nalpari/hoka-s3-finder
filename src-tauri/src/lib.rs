@@ -31,7 +31,7 @@ pub fn run() {
       commands::finish_login,
       commands::logout,
       commands::key_login,
-      commands::key_tail,
+      commands::key_account,
       commands::download_object,
     ])
     .run(tauri::generate_context!())

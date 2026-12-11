@@ -16,7 +16,7 @@ function saveMethod(m: Method) {
 }
 
 // 메인 배너와 설정 계정 탭이 같이 쓴다. 바깥이 <form method="dialog">일 수 있어 form을 두지 않는다.
-export function LoginForm({ bucket, prompt, onLoggedIn }: { bucket: string; prompt: string; onLoggedIn(): void }) {
+export function LoginForm({ prompt, onLoggedIn }: { prompt: string; onLoggedIn(): void }) {
   const name = useId();
   const [method, setMethod] = useState<Method>(savedMethod);
   const [phase, setPhase] = useState<'idle' | 'busy' | 'waiting'>('idle');
@@ -53,7 +53,7 @@ export function LoginForm({ bucket, prompt, onLoggedIn }: { bucket: string; prom
   async function keyLogin() {
     setPhase('busy');
     setMessage(null);
-    const r = await keyLoginAction(id, secret, bucket);
+    const r = await keyLoginAction(id, secret);
     if (r.ok) return onLoggedIn();
     setMessage(r.message);
     setPhase('idle');

@@ -6,7 +6,7 @@ use aws_sdk_s3::presigning::PresigningConfig;
 use serde_json::{json, Value};
 use tokio::io::AsyncRead;
 
-use crate::config::{get_bucket, CONFIG};
+use crate::config::{get_bucket, Bucket, CONFIG};
 use crate::errors::{respond, AppError};
 use crate::keys::{AccessKey, KeyStore, OsKeyStore};
 use crate::ops::{self, Store};
@@ -23,6 +23,7 @@ pub struct AppState {
   pub s3_config_base: aws_config::SdkConfig,
   pub keys: Box<dyn KeyStore>,
   pub key: Mutex<Option<AccessKey>>, // 저장된 액세스 키. 있으면 SSO 대신 쓴다
+  pub key_buckets: Mutex<Vec<(String, String)>>, // 키로 찾은 (버킷, 리전). 키 로그인과 key_account가 채운다
 }
 
 impl AppState {
@@ -48,6 +49,7 @@ impl AppState {
       s3_config_base: base,
       keys: Box::new(OsKeyStore),
       key: Mutex::new(OsKeyStore.load()),
+      key_buckets: Mutex::new(Vec::new()),
     }
   }
 }
@@ -70,9 +72,6 @@ pub async fn s3_client(state: &AppState) -> Result<aws_sdk_s3::Client, AppError>
       .await;
     return Ok(aws_sdk_s3::Client::new(&cfg));
   }
-  if let Some(k) = state.key.lock().unwrap().clone() {
-    return Ok(key_client(state, &k));
-  }
   let c = state.roles.get(state.sso.as_ref(), &token_path()?, &CONFIG.sso.account_id, &CONFIG.sso.role_name).await?;
   let expiry = UNIX_EPOCH + Duration::from_millis(c.expiration_ms.max(0) as u64);
   let creds = aws_sdk_s3::config::Credentials::new(c.access_key_id, c.secret_access_key, Some(c.session_token), Some(expiry), "sso");
@@ -80,9 +79,45 @@ pub async fn s3_client(state: &AppState) -> Result<aws_sdk_s3::Client, AppError>
   Ok(aws_sdk_s3::Client::from_conf(conf))
 }
 
-fn key_client(state: &AppState, k: &AccessKey) -> aws_sdk_s3::Client {
+fn key_client(state: &AppState, k: &AccessKey, region: &str) -> aws_sdk_s3::Client {
   let creds = aws_sdk_s3::config::Credentials::new(&k.id, &k.secret, None, None, "access-key");
-  aws_sdk_s3::Client::from_conf(aws_sdk_s3::config::Builder::from(&state.s3_config_base).credentials_provider(creds).build())
+  let conf = aws_sdk_s3::config::Builder::from(&state.s3_config_base)
+    .region(aws_config::Region::new(region.to_string()))
+    .credentials_provider(creds)
+    .build();
+  aws_sdk_s3::Client::from_conf(conf)
+}
+
+// 키 로그인이면 키로 찾은 버킷(쓰기는 IAM에 맡김)과 그 리전의 클라이언트, 아니면 config.json 버킷(클라이언트는 나중에 SSO로).
+// 자격 증명을 쓰기 전에 버킷을 검사해서, 로그아웃 상태에서도 버킷 오류가 그대로 보이게 한다.
+fn find_bucket(state: &AppState, name: &str) -> Result<(Bucket, Option<aws_sdk_s3::Client>), AppError> {
+  if let Some(k) = state.key.lock().unwrap().clone() {
+    let region = state.key_buckets.lock().unwrap().iter().find(|(n, _)| n == name).map(|(_, r)| r.clone());
+    let region = region.ok_or_else(|| AppError::Op(format!("알 수 없는 버킷입니다: {name}")))?;
+    return Ok((Bucket { name: name.into(), writable: true }, Some(key_client(state, &k, &region))));
+  }
+  let b = get_bucket(name)?;
+  Ok((Bucket { name: b.name.clone(), writable: b.writable }, None))
+}
+
+async fn client_or_sso(state: &AppState, c: Option<aws_sdk_s3::Client>) -> Result<aws_sdk_s3::Client, AppError> {
+  match c {
+    Some(c) => Ok(c),
+    None => s3_client(state).await,
+  }
+}
+
+// 키가 볼 수 있는 (버킷, 리전). max_buckets를 넣어야 응답에 리전이 온다.
+async fn list_key_buckets(client: &aws_sdk_s3::Client) -> Result<Vec<(String, String)>, AppError> {
+  let buckets = client.list_buckets().max_buckets(1000).into_paginator().items().send().try_collect().await?;
+  let out: Vec<_> = buckets
+    .into_iter()
+    .filter_map(|b| Some((b.name?, b.bucket_region.unwrap_or_else(|| CONFIG.region.clone()))))
+    .collect();
+  if out.is_empty() {
+    return Err(AppError::Op("이 키로 볼 수 있는 버킷이 없습니다".into()));
+  }
+  Ok(out)
 }
 
 // 같은 폴더의 임시 파일에 받은 뒤 성공하면 덮어쓴다. 실패해도 원래 있던 파일은 그대로 남는다.
@@ -116,8 +151,8 @@ pub fn preview_kind(key: &str) -> &'static str {
 }
 
 async fn preview(state: &AppState, bucket: &str, key: &str) -> Result<Value, AppError> {
-  let name = get_bucket(bucket)?.name.as_str();
-  preview_from(&s3_client(state).await?, name, key).await
+  let (b, c) = find_bucket(state, bucket)?;
+  preview_from(&client_or_sso(state, c).await?, &b.name, key).await
 }
 
 async fn preview_from(client: &aws_sdk_s3::Client, name: &str, key: &str) -> Result<Value, AppError> {
@@ -147,14 +182,14 @@ async fn preview_from(client: &aws_sdk_s3::Client, name: &str, key: &str) -> Res
 }
 
 async fn download(state: &AppState, bucket: &str, key: &str, path: &str) -> Result<(), AppError> {
-  let name = get_bucket(bucket)?.name.as_str();
-  let client = s3_client(state).await?;
-  let res = client.get_object().bucket(name).key(key).send().await?;
+  let (b, c) = find_bucket(state, bucket)?;
+  let client = client_or_sso(state, c).await?;
+  let res = client.get_object().bucket(&b.name).key(key).send().await?;
   write_stream_to(Path::new(path), res.body.into_async_read()).await
 }
 
-async fn store(state: &AppState) -> Result<S3Store, AppError> {
-  Ok(S3Store { client: s3_client(state).await? })
+async fn store(state: &AppState, c: Option<aws_sdk_s3::Client>) -> Result<S3Store, AppError> {
+  Ok(S3Store { client: client_or_sso(state, c).await? })
 }
 
 pub async fn finish_login_inner(state: &AppState, path: &Path) -> Result<Value, AppError> {
@@ -168,26 +203,27 @@ pub async fn finish_login_inner(state: &AppState, path: &Path) -> Result<Value, 
 fn forget_key(state: &AppState) -> Result<(), AppError> {
   state.keys.delete()?;
   *state.key.lock().unwrap() = None;
+  state.key_buckets.lock().unwrap().clear();
   Ok(())
 }
 
 // 틀린 키(ID·비밀 키)와 권한 없음은 같은 안내로 묶는다.
 const KEY_REJECTED: [&str; 3] = ["InvalidAccessKeyId", "SignatureDoesNotMatch", "AccessDenied"];
 
-// 지금 버킷 목록을 한 번 읽어 키를 확인한 뒤에만 저장하고, SSO 로그인은 끝낸다(한 번에 한 방식).
-pub async fn key_login_inner(state: &AppState, path: &Path, key: AccessKey, bucket: &str, client: &aws_sdk_s3::Client) -> Result<Value, AppError> {
+// 키로 버킷 목록을 읽어 하나라도 있을 때만 저장하고, SSO 로그인은 끝낸다(한 번에 한 방식).
+pub async fn key_login_inner(state: &AppState, path: &Path, key: AccessKey, client: &aws_sdk_s3::Client) -> Result<Value, AppError> {
   if key.id.is_empty() || key.secret.is_empty() {
     return Err(AppError::Op("Access Key ID와 Secret Access Key를 모두 넣으세요".into()));
   }
-  let b = get_bucket(bucket)?;
-  match client.list_objects_v2().bucket(&b.name).max_keys(1).send().await.map_err(AppError::from) {
+  let buckets = match list_key_buckets(client).await {
     Err(AppError::Aws { name, .. }) if KEY_REJECTED.contains(&name.as_str()) => {
-      return Err(AppError::Op("키가 맞지 않거나 이 버킷 권한이 없습니다".into()));
+      return Err(AppError::Op("키가 맞지 않거나 버킷 목록 권한(s3:ListAllMyBuckets)이 없습니다".into()));
     }
-    r => { r?; }
-  }
+    r => r?,
+  };
   state.keys.save(&key)?;
   *state.key.lock().unwrap() = Some(key);
+  *state.key_buckets.lock().unwrap() = buckets;
   state.pending.lock().unwrap().take();
   sso::logout(state.sso.as_ref(), path).await?;
   state.roles.clear().await;
@@ -202,22 +238,21 @@ pub async fn logout_inner(state: &AppState, path: &Path) -> Result<Value, AppErr
   Ok(Value::Null)
 }
 
-// 버킷 검사를 자격 증명보다 먼저 해서, 로그아웃 상태에서도 버킷 오류가 그대로 보이게 한다.
 async fn list(state: &AppState, bucket: &str) -> Result<Vec<ops::S3Item>, AppError> {
-  let b = get_bucket(bucket)?;
-  store(state).await?.list(&b.name, "").await
+  let (b, c) = find_bucket(state, bucket)?;
+  store(state, c).await?.list(&b.name, "").await
 }
 
 async fn rename(state: &AppState, bucket: &str, from: &str, to: &str) -> Result<usize, AppError> {
-  let b = get_bucket(bucket)?;
-  ops::assert_writable(b)?;
-  ops::rename_entry(&store(state).await?, b, from, to).await
+  let (b, c) = find_bucket(state, bucket)?;
+  ops::assert_writable(&b)?;
+  ops::rename_entry(&store(state, c).await?, &b, from, to).await
 }
 
 async fn delete(state: &AppState, bucket: &str, key: &str) -> Result<usize, AppError> {
-  let b = get_bucket(bucket)?;
-  ops::assert_writable(b)?;
-  ops::delete_entry(&store(state).await?, b, key).await
+  let (b, c) = find_bucket(state, bucket)?;
+  ops::assert_writable(&b)?;
+  ops::delete_entry(&store(state, c).await?, &b, key).await
 }
 
 #[tauri::command]
@@ -264,17 +299,25 @@ pub async fn logout(state: tauri::State<'_, AppState>) -> Result<Value, ()> {
 }
 
 #[tauri::command]
-pub async fn key_login(state: tauri::State<'_, AppState>, access_key_id: String, secret_access_key: String, bucket: String) -> Result<Value, ()> {
+pub async fn key_login(state: tauri::State<'_, AppState>, access_key_id: String, secret_access_key: String) -> Result<Value, ()> {
   let key = AccessKey { id: access_key_id.trim().into(), secret: secret_access_key.trim().into() };
-  let client = key_client(&state, &key);
-  let r = async { key_login_inner(&state, &token_path()?, key, &bucket, &client).await }.await;
+  let client = key_client(&state, &key, &CONFIG.region);
+  let r = async { key_login_inner(&state, &token_path()?, key, &client).await }.await;
   Ok(respond(r, "로그인"))
 }
 
-// 액세스 키로 로그인했으면 ID 끝 4자리, SSO면 null.
+// SSO면 null. 액세스 키면 ID 끝 4자리와 그 키의 버킷 목록(부를 때마다 새로 읽는다).
 #[tauri::command]
-pub fn key_tail(state: tauri::State<'_, AppState>) -> Value {
-  respond(Ok(state.key.lock().unwrap().as_ref().map(AccessKey::tail)), "계정")
+pub async fn key_account(state: tauri::State<'_, AppState>) -> Result<Value, ()> {
+  let key = state.key.lock().unwrap().clone();
+  let r = async {
+    let Some(k) = key else { return Ok(Value::Null) };
+    let buckets = list_key_buckets(&key_client(&state, &k, &CONFIG.region)).await?;
+    let list: Vec<Value> = buckets.iter().map(|(name, region)| json!({ "name": name, "writable": true, "region": region })).collect();
+    *state.key_buckets.lock().unwrap() = buckets;
+    Ok(json!({ "tail": k.tail(), "buckets": list }))
+  };
+  Ok(respond(r.await, "버킷 목록"))
 }
 
 #[tauri::command]
@@ -409,9 +452,10 @@ mod tests {
       sso,
       roles: RoleCache::default(),
       pending: Mutex::new(None),
-      s3_config_base: aws_config::SdkConfig::builder().build(),
+      s3_config_base: aws_config::SdkConfig::builder().behavior_version(aws_config::BehaviorVersion::latest()).build(),
       keys: Box::new(MemKeys::default()),
       key: Mutex::new(None),
+      key_buckets: Mutex::new(Vec::new()),
     }
   }
   fn op_msg<T: std::fmt::Debug>(r: Result<T, AppError>) -> String {
@@ -512,14 +556,21 @@ mod tests {
   fn key() -> AccessKey {
     AccessKey { id: "AKIAX1234".into(), secret: "sec".into() }
   }
-  fn list_client(error: Option<&'static str>) -> aws_sdk_s3::Client {
+  // ListBuckets 응답: 오류 코드, 또는 (버킷, 리전) 목록
+  fn buckets_client(error: Option<&'static str>, buckets: &'static [(&'static str, Option<&'static str>)]) -> aws_sdk_s3::Client {
     use aws_sdk_s3::error::ErrorMetadata;
-    use aws_sdk_s3::operation::list_objects_v2::{ListObjectsV2Error, ListObjectsV2Output};
+    use aws_sdk_s3::operation::list_buckets::{ListBucketsError, ListBucketsOutput};
     let rule = match error {
-      Some(code) => mock!(aws_sdk_s3::Client::list_objects_v2).then_error(move || ListObjectsV2Error::generic(ErrorMetadata::builder().code(code).build())),
-      None => mock!(aws_sdk_s3::Client::list_objects_v2).then_output(|| ListObjectsV2Output::builder().build()),
+      Some(code) => mock!(aws_sdk_s3::Client::list_buckets).then_error(move || ListBucketsError::generic(ErrorMetadata::builder().code(code).build())),
+      None => mock!(aws_sdk_s3::Client::list_buckets).then_output(move || {
+        let list = buckets.iter().map(|(n, r)| aws_sdk_s3::types::Bucket::builder().name(*n).set_bucket_region(r.map(String::from)).build());
+        ListBucketsOutput::builder().set_buckets(Some(list.collect())).build()
+      }),
     };
     mock_client!(aws_sdk_s3, [&rule])
+  }
+  fn list_client(error: Option<&'static str>) -> aws_sdk_s3::Client {
+    buckets_client(error, &[("their-bucket", Some("us-east-1"))])
   }
   // SSO로 로그인해 토큰 파일을 만든 상태
   async fn sso_logged_in(path: &Path) -> AppState {
@@ -534,7 +585,7 @@ mod tests {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("sso-token.json");
     let s = sso_logged_in(&path).await;
-    key_login_inner(&s, &path, key(), "hoka-qd-contents", &list_client(None)).await.unwrap();
+    key_login_inner(&s, &path, key(), &list_client(None)).await.unwrap();
     assert_eq!(s.keys.load().map(|k| k.id), Some("AKIAX1234".into()));
     assert!(s.key.lock().unwrap().is_some());
     assert!(!path.exists());
@@ -546,17 +597,32 @@ mod tests {
     let path = dir.path().join("sso-token.json");
     let s = sso_logged_in(&path).await;
     for code in KEY_REJECTED {
-      let r = key_login_inner(&s, &path, key(), "hoka-qd-contents", &list_client(Some(code))).await;
-      assert_eq!(op_msg(r), "키가 맞지 않거나 이 버킷 권한이 없습니다");
+      let r = key_login_inner(&s, &path, key(), &list_client(Some(code))).await;
+      assert_eq!(op_msg(r), "키가 맞지 않거나 버킷 목록 권한(s3:ListAllMyBuckets)이 없습니다");
     }
+    let r = key_login_inner(&s, &path, key(), &buckets_client(None, &[])).await;
+    assert_eq!(op_msg(r), "이 키로 볼 수 있는 버킷이 없습니다");
     assert!(s.keys.load().is_none());
     assert!(path.exists());
+  }
+
+  // 키 로그인 뒤에는 config.json이 아니라 키로 찾은 버킷만 쓰고, 쓰기는 IAM에 맡긴다.
+  #[tokio::test]
+  async fn key_mode_uses_key_buckets() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = state(Arc::new(NoApi));
+    key_login_inner(&s, &dir.path().join("sso-token.json"), key(), &buckets_client(None, &[("a", Some("us-west-2")), ("b", None)])).await.unwrap();
+    assert_eq!(*s.key_buckets.lock().unwrap(), [("a".into(), "us-west-2".into()), ("b".into(), CONFIG.region.clone())]);
+    let (b, c) = find_bucket(&s, "a").unwrap();
+    assert!(b.writable && c.is_some());
+    assert_eq!(c.unwrap().config().region().map(|r| r.as_ref()), Some("us-west-2"));
+    assert_eq!(op_msg(find_bucket(&s, "hoka-qd-contents")), "알 수 없는 버킷입니다: hoka-qd-contents");
   }
 
   #[tokio::test]
   async fn empty_key_is_refused() {
     let s = state(Arc::new(NoApi));
-    let r = key_login_inner(&s, Path::new("unused"), AccessKey { id: "a".into(), secret: String::new() }, "hoka-qd-contents", &list_client(None)).await;
+    let r = key_login_inner(&s, Path::new("unused"), AccessKey { id: "a".into(), secret: String::new() }, &list_client(None)).await;
     assert_eq!(op_msg(r), "Access Key ID와 Secret Access Key를 모두 넣으세요");
   }
 
@@ -565,12 +631,12 @@ mod tests {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("sso-token.json");
     let s = sso_logged_in(&path).await;
-    key_login_inner(&s, &path, key(), "hoka-qd-contents", &list_client(None)).await.unwrap();
+    key_login_inner(&s, &path, key(), &list_client(None)).await.unwrap();
     *s.pending.lock().unwrap() = Some(pending());
     finish_login_inner(&s, &path).await.unwrap();
     assert!(s.keys.load().is_none() && s.key.lock().unwrap().is_none());
 
-    key_login_inner(&s, &path, key(), "hoka-qd-contents", &list_client(None)).await.unwrap();
+    key_login_inner(&s, &path, key(), &list_client(None)).await.unwrap();
     logout_inner(&s, &path).await.unwrap();
     assert!(s.keys.load().is_none() && s.key.lock().unwrap().is_none());
   }

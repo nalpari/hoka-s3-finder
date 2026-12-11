@@ -11,8 +11,8 @@ type Tab = 'display' | 'account';
 const TABS: [Tab, string][] = [['display', '화면'], ['account', '계정']];
 const THEMES: [Theme, string][] = [['system', '시스템 설정'], ['light', '라이트'], ['dark', '다크']];
 
-export function SettingsDialog({ who, keyMode, loggedIn, bucket, onLoggedIn, onLoggedOut, onClose }: {
-  who: string; keyMode: boolean; loggedIn: boolean; bucket: string; onLoggedIn(): void; onLoggedOut(): void; onClose(): void;
+export function SettingsDialog({ who, keyMode, loggedIn, onLoggedIn, onLoggedOut, onClose }: {
+  who: string; keyMode: boolean; loggedIn: boolean; onLoggedIn(): void; onLoggedOut(): void; onClose(): void;
 }) {
   const ref = useModal();
   const [tab, setTab] = useState<Tab>('display');
@@ -80,7 +80,7 @@ export function SettingsDialog({ who, keyMode, loggedIn, bucket, onLoggedIn, onL
               <section>
                 <h3>계정</h3>
                 {!loggedIn ? (
-                  <LoginForm bucket={bucket} prompt="로그인되어 있지 않습니다." onLoggedIn={onLoggedIn} />
+                  <LoginForm prompt="로그인되어 있지 않습니다." onLoggedIn={onLoggedIn} />
                 ) : confirming ? (
                   <div className="confirm">
                     <p>{keyMode ? '로그아웃할까요? 이 PC에 저장된 액세스 키가 지워집니다.' : '로그아웃할까요? 다시 쓰려면 브라우저에서 로그인을 승인해야 합니다.'}</p>
