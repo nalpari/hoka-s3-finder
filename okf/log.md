@@ -2,6 +2,7 @@
 
 ## 2026-12-11
 
+- **hoka-s3-finder (PR #4 리뷰 반영)**: [hoka-s3-finder](/projects/hoka-s3-finder.md) 키 로그인 항목에 "IAM 권한에 따름" 표시, 늦게 온 버킷 목록 버리기, 목록 실패 시 예전 파일 비우기를 적었다.
 - **hoka-s3-finder (키 로그인 버킷 목록 반영)**: [hoka-s3-finder](/projects/hoka-s3-finder.md)에 키 로그인이 `ListBuckets`로 키의 버킷을 읽어 `config.json` 대신 쓰고(목록 권한이 없거나 비면 로그인 불가), 버킷별 리전, 쓰기는 IAM에 맡기는 점을 적었다.
 - **hoka-s3-finder (해/달 테마 버튼 반영)**: [hoka-s3-finder](/projects/hoka-s3-finder.md) 설정 창 항목에 상단 바 해/달 버튼(라이트↔다크 전환, 누르면 시스템 설정에서 벗어남)을 적었다.
 - **hoka-s3-finder (설정 탭·액세스 키 로그인 반영)**: [hoka-s3-finder](/projects/hoka-s3-finder.md)에 설정 창 왼쪽 탭(화면·계정)과 계정 탭 로그인, SSO/액세스 키 선택 로그인 폼, 키 확인(버킷 목록 한 번 읽기)과 OS 보안 저장소 보관, 한 번에 한 방식, 상단 바 키 끝 4자리 표시, 폐기된 키면 로그인 배너가 뜨는 점을 적고 파일 표에 `keys.rs`·`login.tsx`를 더했다.

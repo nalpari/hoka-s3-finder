@@ -78,6 +78,8 @@ export default function Explorer() {
         setItems([]);
         setView('auth');
       } else {
+        // 고른 버킷이 목록에서 빠져 다른 버킷으로 바뀌었을 수 있으니, 예전 버킷의 파일을 남기지 않는다.
+        setItems([]);
         setError(r.message);
         setView('ok');
       }
@@ -219,7 +221,7 @@ export default function Explorer() {
             <select id="bucket" value={bucket.name} onChange={ev => changeBucket(ev.target.value)}>
               {buckets.map(b => <option key={b.name}>{b.name}</option>)}
             </select>
-            <span className="pill">{bucket.writable ? <>{ICON.pen}쓰기 가능</> : <>{ICON.lock}읽기 전용</>}</span>
+            <span className="pill">{account ? <>{ICON.pen}IAM 권한에 따름</> : bucket.writable ? <>{ICON.pen}쓰기 가능</> : <>{ICON.lock}읽기 전용</>}</span>
           </div>
         </div>
         <div className="search">

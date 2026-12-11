@@ -306,6 +306,14 @@ pub async fn key_login(state: tauri::State<'_, AppState>, access_key_id: String,
   Ok(respond(r, "로그인"))
 }
 
+// 목록을 읽는 사이 로그아웃하거나 다른 키로 바꿨으면 늦게 온 목록은 버린다(잠금 순서: key → key_buckets).
+fn store_key_buckets(state: &AppState, k: &AccessKey, buckets: Vec<(String, String)>) {
+  let current = state.key.lock().unwrap();
+  if current.as_ref().is_some_and(|c| c.id == k.id) {
+    *state.key_buckets.lock().unwrap() = buckets;
+  }
+}
+
 // SSO면 null. 액세스 키면 ID 끝 4자리와 그 키의 버킷 목록(부를 때마다 새로 읽는다).
 #[tauri::command]
 pub async fn key_account(state: tauri::State<'_, AppState>) -> Result<Value, ()> {
@@ -314,7 +322,7 @@ pub async fn key_account(state: tauri::State<'_, AppState>) -> Result<Value, ()>
     let Some(k) = key else { return Ok(Value::Null) };
     let buckets = list_key_buckets(&key_client(&state, &k, &CONFIG.region)).await?;
     let list: Vec<Value> = buckets.iter().map(|(name, region)| json!({ "name": name, "writable": true, "region": region })).collect();
-    *state.key_buckets.lock().unwrap() = buckets;
+    store_key_buckets(&state, &k, buckets);
     Ok(json!({ "tail": k.tail(), "buckets": list }))
   };
   Ok(respond(r.await, "버킷 목록"))
@@ -617,6 +625,16 @@ mod tests {
     assert!(b.writable && c.is_some());
     assert_eq!(c.unwrap().config().region().map(|r| r.as_ref()), Some("us-west-2"));
     assert_eq!(op_msg(find_bucket(&s, "hoka-qd-contents")), "알 수 없는 버킷입니다: hoka-qd-contents");
+  }
+
+  #[test]
+  fn stale_key_buckets_are_dropped() {
+    let s = state(Arc::new(NoApi));
+    *s.key.lock().unwrap() = Some(AccessKey { id: "AKIANEW".into(), secret: "x".into() });
+    store_key_buckets(&s, &key(), vec![("old".into(), "r".into())]);
+    assert!(s.key_buckets.lock().unwrap().is_empty());
+    store_key_buckets(&s, &AccessKey { id: "AKIANEW".into(), secret: "x".into() }, vec![("new".into(), "r".into())]);
+    assert_eq!(s.key_buckets.lock().unwrap()[0].0, "new");
   }
 
   #[tokio::test]

@@ -22,7 +22,7 @@ b86bd69a6b2c5552e9eac135509516fa04ba97d9 src-tauri/icons/Square44x44Logo.png
 d527fe4bb6ae77b618b5e5705b2e6f04f65f7095 src-tauri/icons/icon.icns
 c8d1fa1853add1f1a79f392e6bde67c0f90911ef src-tauri/icons/icon.ico
 da84aebe46215dbcf8b39d5a77aa54875d723833 src-tauri/icons/icon.png
-58c1ded5fdde5b2fbd08ed254a196d9def48fd30 src-tauri/src/commands.rs
+b94853f5961cb4af70044decdec94e8c7e637c2c src-tauri/src/commands.rs
 a2d30cd9d532f93209d67b99799c8efe2777e705 src-tauri/src/config.rs
 b1af24569f947507429ff0db466ee78b983130e1 src-tauri/src/errors.rs
 fc800b6e9b750ae32f7cee664069bfe522ec25aa src-tauri/src/keys.rs
@@ -37,7 +37,7 @@ f7ac575d622c336f4b49666d3e7a7d7bd113f93c src-tauri/tests/opener_scope.rs
 ba323e29822971bee96a172dbf09484662899856 src/app/actions.ts
 01234dbaf6a9a6d9ce27576da0fdc3120d783ca5 src/app/detail-panel.tsx
 76f8bb683046e4993f75200def7177e4ec925232 src/app/entry-dialogs.tsx
-53963698ae5b38e76a3e5011e3409c5af9f0ab88 src/app/explorer.tsx
+457f46ac2da0fb52138bfae31ecfcb7b9ebb1477 src/app/explorer.tsx
 af98450595e8b8efd9e505cddc5ed705b665a4d8 src/app/favicon.ico
 6789ce72b9e099c2b9187718a02ca081e42df5ef src/app/globals.css
 489e5eef9f12b87580c4e31be86bc9009268ab3d src/app/layout.tsx
