@@ -1,6 +1,7 @@
 mod commands;
 mod config;
 mod errors;
+mod keys;
 mod ops;
 mod sso;
 mod store;
@@ -29,6 +30,8 @@ pub fn run() {
       commands::start_login,
       commands::finish_login,
       commands::logout,
+      commands::key_login,
+      commands::key_tail,
       commands::download_object,
     ])
     .run(tauri::generate_context!())
