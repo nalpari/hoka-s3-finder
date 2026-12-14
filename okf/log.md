@@ -2,6 +2,10 @@
 
 ## 2026-12-14
 
+- **hoka-s3-finder (PR #7 리뷰 반영, DEV-29)**: [hoka-s3-finder](/projects/hoka-s3-finder.md) 올리기 항목에 조건부 쓰기(`If-None-Match: *`), SVG 내려받기 처리, 드롭한 경로만 읽는 점을 적었다.
+- **hoka-s3-finder (이미지 크게 보기, DEV-30)**: [hoka-s3-finder](/projects/hoka-s3-finder.md) 내려받기 절에 미리보기를 눌러 크게 보고 ←/→로 넘기는 동작을 적고, 현재 상태·명령 수(15개)·파일 구조를 고쳤다.
+- **hoka-s3-finder (끌어다 놓아 올리기, DEV-29)**: [hoka-s3-finder](/projects/hoka-s3-finder.md) 안전장치에 올리기 제한(5개·100MB·폴더 거절), 덮어쓰기 없음, 일부 실패 처리, Content-Type, 막는 상황을 적었다.
+- **hoka-s3-finder (폴더 만들기, DEV-28)**: [hoka-s3-finder](/projects/hoka-s3-finder.md) 안전장치에 새 폴더의 이름 규칙과 NEW 표시를 적었다.
 - **hoka-s3-finder (PR #6 리뷰 반영, DEV-31·DEV-32)**: [hoka-s3-finder](/projects/hoka-s3-finder.md)에 화면이 바뀌면 선택을 비우는 점, 삭제 실패 시 확인 창을 닫고 다시 고르게 하는 점, 공개 URL 인코딩을 적었다.
 - **hoka-s3-finder (웹으로 열 때 안내)**: [hoka-s3-finder](/projects/hoka-s3-finder.md) 실행 전제에 개발 주소를 브라우저로 열면 "데스크톱 앱에서만 쓸 수 있습니다"만 띄우고 Tauri 호출을 `isTauri()`로 막는다는 점을 적었다.
 - **hoka-s3-finder (여러 개 삭제 리뷰 반영, DEV-31)**: [hoka-s3-finder](/projects/hoka-s3-finder.md) 여러 개 삭제 항목에 합계 1,000개 제한과 그 이유, 실패 시 목록 다시 읽기를 적었다.

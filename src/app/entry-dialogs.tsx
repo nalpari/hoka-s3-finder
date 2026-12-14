@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, type FormEvent, type SyntheticEvent } from 'react';
 import type { Bucket } from '@/lib/buckets';
 import { plannedMoves, renameProblem, type Entry, type S3Item } from '@/lib/view';
-import { deleteAction, deleteManyAction, renameAction } from './actions';
+import { createFolderAction, deleteAction, deleteManyAction, renameAction } from './actions';
 
 // 네이티브 <dialog>를 열고, 개발 모드의 effect 두 번 실행에도 한 번만 연다.
 export function useModal() {
@@ -174,6 +174,50 @@ export function DeleteManyDialog({ bucket, entries, expected, onDone, onFailed, 
           <button className="btn danger solid" value="ok" disabled={typed.trim() !== '삭제' || busy}>
             {busy ? '지우는 중…' : `${objects}개 영구 삭제`}
           </button>
+        </div>
+      </form>
+    </dialog>
+  );
+}
+
+// 지금 폴더 아래에 빈 폴더를 만든다. 서버도 같은 규칙으로 다시 검사한다.
+export function NewFolderDialog({ bucket, prefix, entries, onDone, onClose }: {
+  bucket: Bucket; prefix: string; entries: Entry[]; onDone(key: string): void; onClose(): void;
+}) {
+  const ref = useModal();
+  const [name, setName] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [failure, setFailure] = useState('');
+  const trimmed = name.trim();
+  const problem = trimmed.includes('/') ? '이름에 / 를 쓸 수 없습니다.'
+    : trimmed === '.' || trimmed === '..' ? '쓸 수 없는 이름입니다.'
+    : entries.some(e => e.name === trimmed) ? `이미 있는 이름입니다: ${trimmed}` : '';
+
+  async function submit(ev: FormEvent<HTMLFormElement>) {
+    if (submitter(ev) !== 'ok') return;
+    ev.preventDefault();
+    setBusy(true);
+    setFailure('');
+    const r = await createFolderAction(bucket.name, prefix, trimmed);
+    if (r.ok) return onDone(r.data);
+    setFailure(r.message);
+    setBusy(false);
+  }
+
+  return (
+    <dialog ref={ref} onClose={onClose} onCancel={holdWhile(busy)}>
+      <form method="dialog" className={busy ? 'busy' : undefined} onSubmit={submit}>
+        <h2>새 폴더</h2>
+        <p className="muted">만들 위치: <span className="mono">{bucket.name}/{prefix}</span></p>
+        <label className="field">폴더 이름
+          <input spellCheck={false} autoComplete="off" autoFocus value={name} disabled={busy} aria-invalid={problem !== ''}
+            onChange={ev => { setName(ev.target.value); setFailure(''); }} />
+        </label>
+        <div className="err" role="status">{problem || failure}</div>
+        <div className="progress"><i /></div>
+        <div className="dlg-foot">
+          <button className="btn" type="button" onClick={() => ref.current?.close()} disabled={busy}>취소</button>
+          <button className="btn primary" value="ok" disabled={!trimmed || problem !== '' || busy}>{busy ? '만드는 중…' : '만들기'}</button>
         </div>
       </form>
     </dialog>

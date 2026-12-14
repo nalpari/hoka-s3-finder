@@ -16,9 +16,10 @@ type Props = {
   onDelete(): void;
   onBack(): void;
   onToast(msg: string): void;
+  onView(key: string): void;
 };
 
-export function DetailPanel({ bucket, entry, searching, onOpenFolder, onRename, onDelete, onBack, onToast }: Props) {
+export function DetailPanel({ bucket, entry, searching, onOpenFolder, onRename, onDelete, onBack, onToast, onView }: Props) {
   const back = <button className="btn ghost back" type="button" onClick={onBack}>← 목록</button>;
   if (!entry) {
     return <>{back}<p className="note"><strong>항목을 고르세요.</strong> 파일을 누르면 미리보기와 key 가 여기에 나옵니다. 폴더는 한 번 눌러 고르고, 두 번 누르면 들어갑니다.</p></>;
@@ -54,12 +55,12 @@ export function DetailPanel({ bucket, entry, searching, onOpenFolder, onRename, 
   }
 
   // key가 바뀌면 미리보기 상태를 새로 시작한다.
-  return <FileDetail key={entry.key} bucket={bucket} entry={entry} searching={searching} back={back} writeBlock={writeBlock} copy={copy} onToast={onToast} />;
+  return <FileDetail key={entry.key} bucket={bucket} entry={entry} searching={searching} back={back} writeBlock={writeBlock} copy={copy} onToast={onToast} onView={onView} />;
 }
 
-function FileDetail({ bucket, entry, searching, back, writeBlock, copy, onToast }: {
+function FileDetail({ bucket, entry, searching, back, writeBlock, copy, onToast, onView }: {
   bucket: Bucket; entry: Entry; searching: boolean; back: ReactNode; writeBlock: ReactNode;
-  copy(text: string, msg: string): void; onToast(msg: string): void;
+  copy(text: string, msg: string): void; onToast(msg: string): void; onView(key: string): void;
 }) {
   const [preview, setPreview] = useState<Preview | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
@@ -99,7 +100,7 @@ function FileDetail({ bucket, entry, searching, back, writeBlock, copy, onToast 
     box = (
       <div>
         {/* eslint-disable-next-line @next/next/no-img-element -- 5분짜리 presigned S3 URL이라 next/image 최적화를 쓸 수 없다 */}
-        <div className="preview"><img src={preview.url} alt={`${entry.name} 미리보기`} /></div>
+        <button className="preview zoom" type="button" title="크게 보기" onClick={() => onView(entry.key)}><img src={preview.url} alt={`${entry.name} 미리보기`} /></button>
         <p className="preview-note">미리보기 링크는 5분 뒤 만료됩니다.</p>
       </div>
     );

@@ -1,4 +1,5 @@
 use std::collections::{BTreeSet, HashSet};
+use std::path::Path;
 
 use async_trait::async_trait;
 use futures_util::{stream, StreamExt, TryStreamExt};
@@ -25,6 +26,8 @@ pub trait Store: Send + Sync {
   async fn copy(&self, bucket: &str, from: &str, to: &str) -> Result<(), AppError>;
   /// 하나라도 실패하면 AppError::Remove
   async fn remove(&self, bucket: &str, keys: &[String]) -> Result<(), AppError>;
+  /// file이 None이면 0바이트(폴더 표식)
+  async fn put(&self, bucket: &str, key: &str, file: Option<&Path>, content_type: &str) -> Result<(), AppError>;
 }
 
 fn op<T>(message: String) -> Result<T, AppError> {
@@ -172,6 +175,105 @@ pub async fn delete_entries(store: &dyn Store, bucket: &Bucket, keys: &[String],
   Ok(all.len())
 }
 
+fn check_prefix(prefix: &str) -> Result<(), AppError> {
+  if prefix.starts_with('/') || !(prefix.is_empty() || is_folder(prefix)) {
+    return op(format!("잘못된 폴더 경로입니다: {prefix}"));
+  }
+  Ok(())
+}
+
+// 폴더·파일 이름 한 조각. 경로를 바꿔 버리는 '/'와 '.'·'..'는 받지 않는다.
+fn check_name(name: &str) -> Result<(), AppError> {
+  if name.is_empty() || name.contains('/') || name == "." || name == ".." {
+    return op(format!("쓸 수 없는 이름입니다: '{name}' (비어 있거나 / 가 들어 있음)"));
+  }
+  Ok(())
+}
+
+// prefix 아래에 빈 폴더 표식(name/)을 만든다. 같은 이름의 폴더나 파일이 있으면 만들지 않는다.
+pub async fn create_folder(store: &dyn Store, bucket: &Bucket, prefix: &str, name: &str) -> Result<String, AppError> {
+  assert_writable(bucket)?;
+  check_prefix(prefix)?;
+  let name = name.trim();
+  check_name(name)?;
+  let key = format!("{prefix}{name}/");
+  if !store.list(&bucket.name, &key).await?.is_empty() || store.exists(&bucket.name, &key[..key.len() - 1]).await? {
+    return op(format!("이미 있는 이름입니다: {prefix}{name}"));
+  }
+  store.put(&bucket.name, &key, None, "application/x-directory").await?;
+  Ok(key)
+}
+
+pub const MAX_UPLOAD_FILES: usize = 5;
+pub const MAX_UPLOAD_BYTES: u64 = 100 * 1024 * 1024;
+
+// 끌어다 놓은 파일(이름, 크기)을 prefix에 올려도 되는지 모두 먼저 검사하고 올라갈 key를 돌려준다.
+// 하나라도 걸리면 아무것도 올리지 않는다. 같은 이름은 덮어쓰지 않는다(버전 관리가 꺼져 있어 되돌릴 수 없다).
+pub async fn plan_upload(store: &dyn Store, bucket: &Bucket, prefix: &str, files: &[(String, u64)]) -> Result<Vec<String>, AppError> {
+  assert_writable(bucket)?;
+  check_prefix(prefix)?;
+  let total: u64 = files.iter().map(|(_, size)| size).sum();
+  if files.is_empty() || files.len() > MAX_UPLOAD_FILES || total > MAX_UPLOAD_BYTES {
+    return op(format!(
+      "한 번에 5개, 합계 100MB까지 올릴 수 있습니다 (지금 {}개, {:.1}MB)",
+      files.len(),
+      total as f64 / 1024.0 / 1024.0
+    ));
+  }
+  let mut keys = Vec::new();
+  for (name, _) in files {
+    check_name(name)?;
+    let key = format!("{prefix}{name}");
+    if keys.contains(&key) {
+      return op(format!("이름이 같은 파일을 함께 올릴 수 없습니다: {name}"));
+    }
+    keys.push(key);
+  }
+  let checks: Vec<_> = keys.iter().map(|k| store.exists(&bucket.name, k)).collect();
+  let found: Vec<bool> = stream::iter(checks).buffered(MAX_UPLOAD_FILES).try_collect().await?;
+  let taken: Vec<&str> = keys.iter().zip(&found).filter(|(_, hit)| **hit).map(|(k, _)| k.as_str()).collect();
+  if !taken.is_empty() {
+    return op(format!("같은 이름의 파일이 이미 있어 아무것도 올리지 않았습니다: {}", taken.join(", ")));
+  }
+  Ok(keys)
+}
+
+// 파일 하나를 올린다. 검사와 업로드 사이에 누가 같은 key를 만들었을 수 있어 올리기 직전에 다시 확인한다.
+pub async fn upload_file(store: &dyn Store, bucket: &Bucket, key: &str, file: &Path) -> Result<(), AppError> {
+  assert_writable(bucket)?;
+  if store.exists(&bucket.name, key).await? {
+    return op(format!("같은 이름의 파일이 이미 있습니다: {key}"));
+  }
+  store.put(&bucket.name, key, Some(file), content_type(key)).await
+}
+
+// 공개 URL로 열 때 브라우저가 내려받지 않고 바로 보여 주도록 확장자로 형식을 붙인다.
+pub fn content_type(key: &str) -> &'static str {
+  let ext = key.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase()).unwrap_or_default();
+  match ext.as_str() {
+    "png" => "image/png",
+    "jpg" | "jpeg" => "image/jpeg",
+    "gif" => "image/gif",
+    "webp" => "image/webp",
+    "svg" => "image/svg+xml",
+    "avif" => "image/avif",
+    "ico" => "image/x-icon",
+    "pdf" => "application/pdf",
+    "json" => "application/json",
+    "txt" | "log" => "text/plain; charset=utf-8",
+    "csv" => "text/csv; charset=utf-8",
+    // html·js는 일부러 뺀다. 공개 도메인에서 페이지로 실행되지 않고 내려받아지게 둔다.
+    "css" => "text/css; charset=utf-8",
+    "xml" => "application/xml",
+    "mp4" => "video/mp4",
+    "webm" => "video/webm",
+    "mov" => "video/quicktime",
+    "mp3" => "audio/mpeg",
+    "zip" => "application/zip",
+    _ => "application/octet-stream",
+  }
+}
+
 #[cfg(test)]
 mod tests {
   use super::*;
@@ -253,6 +355,12 @@ mod tests {
         }
       }
       if failed.is_empty() { Ok(()) } else { Err(AppError::Remove { keys: failed, code: "AccessDenied".into() }) }
+    }
+    async fn put(&self, _b: &str, key: &str, file: Option<&Path>, content_type: &str) -> Result<(), AppError> {
+      self.log(format!("put {key} {content_type}"));
+      let size = file.map_or(0, |p| std::fs::metadata(p).unwrap().len() as i64);
+      self.items.lock().unwrap().insert(key.to_string(), S3Item { key: key.to_string(), size, last_modified: String::new() });
+      Ok(())
     }
   }
 
@@ -436,5 +544,48 @@ mod tests {
     assert_eq!(s.keys(), ["z/", "z/1"]);
     assert_eq!(delete_entry(&s, &contents(), "z/").await.unwrap(), 2);
     assert!(s.keys().is_empty());
+  }
+
+  #[tokio::test]
+  async fn create_folder_makes_marker_and_refuses_taken_or_bad_names() {
+    let s = fake(&["a/x/1", "a/f"]);
+    assert_eq!(create_folder(&s, &contents(), "a/", "  새 폴더 ").await.unwrap(), "a/새 폴더/");
+    assert!(s.keys().contains(&"a/새 폴더/".to_string()));
+    for name in ["x", "f", "", "b/c", ".."] {
+      assert!(is_op(create_folder(&s, &contents(), "a/", name).await), "{name}");
+    }
+    assert!(is_op(create_folder(&s, &contents(), "a", "y").await));
+    let r = fake(&[]);
+    assert!(is_op(create_folder(&r, &readonly(), "", "y").await));
+    assert!(r.calls().is_empty());
+  }
+
+  #[tokio::test]
+  async fn plan_upload_checks_limits_names_and_existing_before_anything() {
+    let s = fake(&["bo/taken.png"]);
+    let f = |n: &str, size: u64| (n.to_string(), size);
+    assert_eq!(plan_upload(&s, &contents(), "bo/", &[f("a.png", 1), f("b.txt", 2)]).await.unwrap(), ["bo/a.png", "bo/b.txt"]);
+    // 6개, 합계 100MB 초과, 이름 겹침, 이미 있는 이름은 전부 거절
+    let six: Vec<_> = (0..6).map(|i| f(&format!("{i}.png"), 1)).collect();
+    assert!(is_op(plan_upload(&s, &contents(), "bo/", &six).await));
+    assert!(is_op(plan_upload(&s, &contents(), "bo/", &[f("a", MAX_UPLOAD_BYTES), f("b", 1)]).await));
+    assert!(is_op(plan_upload(&s, &contents(), "bo/", &[f("a.png", 1), f("a.png", 1)]).await));
+    assert!(is_op(plan_upload(&s, &contents(), "bo/", &[f("new.png", 1), f("taken.png", 1)]).await));
+    assert!(is_op(plan_upload(&s, &readonly(), "bo/", &[f("a.png", 1)]).await));
+    assert!(!s.calls().iter().any(|c| c.starts_with("put")));
+  }
+
+  #[tokio::test]
+  async fn upload_file_sets_content_type_and_never_overwrites() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("a.png");
+    std::fs::write(&path, b"12345").unwrap();
+    let s = fake(&["bo/taken.png"]);
+    upload_file(&s, &contents(), "bo/a.png", &path).await.unwrap();
+    assert!(s.calls().contains(&"put bo/a.png image/png".to_string()));
+    assert_eq!(s.items.lock().unwrap()["bo/a.png"].size, 5);
+    assert!(is_op(upload_file(&s, &contents(), "bo/taken.png", &path).await));
+    assert_eq!(content_type("x/Y.JPG"), "image/jpeg");
+    assert_eq!(content_type("page.html"), "application/octet-stream");
   }
 }

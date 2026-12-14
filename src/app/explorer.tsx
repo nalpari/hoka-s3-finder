@@ -6,9 +6,11 @@ import type { Bucket } from '@/lib/buckets';
 import { fmtDate, fmtSize, folderEntries, parentOf, previewKind, searchEntries, sortEntries, type Entry, type S3Item, type SortKey } from '@/lib/view';
 import { save } from '@tauri-apps/plugin-dialog';
 import { checkedObjectKeys, exportRows, toCsv } from '@/lib/export';
-import { keyAccountAction, listItems, saveCsvAction, type KeyAccount } from './actions';
+import { keyAccountAction, listItems, prepareUploadAction, saveCsvAction, uploadFileAction, type KeyAccount } from './actions';
 import { DetailPanel, SelectionPanel } from './detail-panel';
-import { DeleteDialog, DeleteManyDialog, RenameDialog } from './entry-dialogs';
+import { DeleteDialog, DeleteManyDialog, NewFolderDialog, RenameDialog } from './entry-dialogs';
+import { DropOverlay, UploadPanel, useFileDrop, type UploadRow } from './upload';
+import { ImageViewer } from './viewer';
 import { LoginForm } from './login';
 import { SettingsDialog } from './settings-dialog';
 import { applyTheme, savedTheme, toggleTheme } from '@/lib/theme';
@@ -29,6 +31,7 @@ const ICON = {
   search: <svg viewBox="0 0 16 16" {...line}><circle cx="7" cy="7" r="5" /><path d="m11 11 3.5 3.5" /></svg>,
   refresh: <svg viewBox="0 0 16 16" {...line}><path d="M13.5 8a5.5 5.5 0 1 1-1.6-3.9M13.5 2v3.5H10" /></svg>,
   warning: <svg viewBox="0 0 16 16" {...line}><path d="M8 1.8 15 14H1z" /><path d="M8 6v3.5M8 11.6v.4" /></svg>,
+  newFolder: <svg viewBox="0 0 16 16" {...line}><path d="M1.75 4.25v8c0 .55.45 1 1 1h10.5c.55 0 1-.45 1-1v-6.5c0-.55-.45-1-1-1H8L6.5 3.25H2.75c-.55 0-1 .45-1 1z" /><path d="M8 7v4M6 9h4" /></svg>,
   // 톱니바퀴(lucide settings, ISC). 24 격자라 선 굵기를 키워 16px에서 다른 아이콘(1.5px)과 맞춘다.
   // 해·달(lucide sun·moon, ISC). 둘 다 그리고 CSS가 지금 테마에 맞는 쪽만 보인다.
   sun: <svg className="sun" viewBox="0 0 24 24" {...line} strokeWidth={2.25}><circle cx="12" cy="12" r="4" /><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" /></svg>,
@@ -54,12 +57,19 @@ export default function Explorer() {
   const [sort, setSort] = useState<Sort>({ by: 'name', dir: 'asc' });
   const [selected, setSelected] = useState<string | null>(null);
   const [showDetail, setShowDetail] = useState(false);
-  const [dialog, setDialog] = useState<{ kind: 'rename' | 'delete'; entry: Entry } | { kind: 'delete-many'; entries: Entry[]; keys: string[] } | null>(null);
+  const [dialog, setDialog] = useState<{ kind: 'rename' | 'delete'; entry: Entry } | { kind: 'delete-many'; entries: Entry[]; keys: string[] } | { kind: 'new-folder' } | null>(null);
   const [checks, setChecks] = useState<{ view: string; keys: ReadonlySet<string> }>({ view: '', keys: new Set() });
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [viewer, setViewer] = useState<{ keys: string[]; start: string } | null>(null);
+  const [dropHover, setDropHover] = useState<number | null>(null);
+  const [uploads, setUploads] = useState<UploadRow[] | null>(null);
+  const [uploading, setUploading] = useState(false);
+  // 이번에 올리거나 만든 것(버킷\nkey). 저장하지 않아 앱을 다시 켜면 사라진다.
+  const [fresh, setFresh] = useState<ReadonlySet<string>>(new Set());
   const [toast, setToast] = useState({ text: '', show: false });
   const toastTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const searchRef = useRef<HTMLInputElement>(null);
+  const shownView = useRef(''); // 지금 보이는 버킷·폴더·검색어. 늦게 끝난 업로드가 보던 화면을 바꾸지 않게 비교한다
   const query = queryInput.trim();
   // 액세스 키면 그 키로 찾은 버킷, SSO면 config.json 버킷
   const buckets = account?.buckets ?? CONFIG.buckets;
@@ -172,6 +182,61 @@ export default function Explorer() {
   }
   const allChecked = entries.length > 0 && checkedEntries.length === entries.length;
 
+  useEffect(() => { shownView.current = `${bucket.name}\n${prefix}\n${query}`; });
+
+  const isFresh = (key: string) => fresh.has(`${bucket.name}\n${key}`);
+  const markFresh = (bucketName: string, keys: string[]) => setFresh(f => new Set([...f, ...keys.map(k => `${bucketName}\n${k}`)]));
+
+  // 끌어다 놓기: 창이 떠 있으면 무시하고, 올릴 수 없는 상황이면 막는 이유를 보여 준다.
+  const modalOpen = dialog !== null || settingsOpen || viewer !== null;
+  const dropBlock = view === 'auth' ? '로그인한 뒤 올릴 수 있습니다'
+    : !bucket.writable ? '읽기 전용 버킷이라 올릴 수 없습니다'
+    : view === 'loading' ? '목록을 불러온 뒤 올릴 수 있습니다'
+    : query ? '검색 중에는 올릴 수 없습니다. 검색어를 지우세요'
+    : uploading ? '올리는 중입니다. 끝난 뒤 다시 놓아 주세요'
+    : null;
+  // 모두 검사한 뒤 하나씩 올린다. 하나가 실패해도 나머지는 계속 올리고 끝에 결과를 남긴다.
+  async function uploadFiles(paths: string[]) {
+    const target = bucket.name;
+    const startView = `${bucket.name}\n${prefix}\n${query}`;
+    setUploading(true);
+    const plan = await prepareUploadAction(target, prefix, paths);
+    if (!plan.ok) {
+      setUploading(false);
+      setError(plan.message);
+      return;
+    }
+    let rows: UploadRow[] = plan.data.map(p => ({ name: p.name, key: p.key, state: 'wait' }));
+    const update = (i: number, row: Partial<UploadRow>) => setUploads(rows = rows.map((r, j) => (j === i ? { ...r, ...row } : r)));
+    setUploads(rows);
+    for (const [i, p] of plan.data.entries()) {
+      update(i, { state: 'up' });
+      const r = await uploadFileAction(target, p.key, p.path);
+      update(i, r.ok ? { state: 'done' } : { state: 'fail', message: r.message });
+    }
+    const done = rows.filter(r => r.state === 'done').map(r => r.key);
+    markFresh(target, done);
+    setUploading(false);
+    if (done.length === rows.length) {
+      setUploads(null);
+      showToast(`올렸습니다: 파일 ${done.length}개`);
+    }
+    // 올리는 사이 다른 폴더로 갔으면 그 화면의 선택은 건드리지 않는다(NEW 표시만 남는다).
+    if (done[0] && shownView.current === startView) {
+      setSelected(done[0]);
+      setShowDetail(true);
+    }
+    refresh();
+  }
+  useFileDrop(
+    count => setDropHover(modalOpen ? null : count),
+    paths => {
+      if (modalOpen) return;
+      if (dropBlock) showToast(dropBlock);
+      else void uploadFiles(paths);
+    },
+  );
+
   const who = account
     ? `액세스 키 ····${account.tail} · ${bucket.region ?? CONFIG.region}`
     : `${CONFIG.sso.accountId} · ${CONFIG.sso.roleName} · ${CONFIG.region}`;
@@ -241,7 +306,7 @@ export default function Explorer() {
                 onChange={() => toggleCheck(e.key)} onKeyDown={ev => ev.stopPropagation()} />
             </label>
           </td>
-          <td><div className="name">{isFolder ? ICON.folder : ICON[previewKind(e.key)]}<span title={e.key}>{label}</span></div></td>
+          <td><div className="name">{isFolder ? ICON.folder : ICON[previewKind(e.key)]}<span title={e.key}>{label}</span>{isFresh(e.key) && <em className="new">NEW</em>}</div></td>
           <td className="r">{fmtSize(e.size)}</td>
           <td className="r date">{fmtDate(e.lastModified)}</td>
         </tr>
@@ -304,6 +369,10 @@ export default function Explorer() {
             {checkedEntries.length > 0 && (
               <button className="btn selection-open" type="button" onClick={() => setShowDetail(true)}>선택 {checkedEntries.length}개 작업</button>
             )}
+            {bucket.writable && (
+              <button className="btn" type="button" disabled={view !== 'ok' || query !== ''} title={query ? '검색 중에는 만들 수 없습니다' : undefined}
+                onClick={() => setDialog({ kind: 'new-folder' })}>{ICON.newFolder}새 폴더</button>
+            )}
             <button className="btn" type="button" onClick={refresh}>{ICON.refresh}새로고침</button>
           </div>
         </div>
@@ -341,6 +410,7 @@ export default function Explorer() {
                 onDelete={() => { if (selectedEntry) setDialog({ kind: 'delete', entry: selectedEntry }); }}
                 onBack={() => setShowDetail(false)}
                 onToast={showToast}
+                onView={key => setViewer({ keys: entries.filter(e => e.kind === 'file' && previewKind(e.key) === 'image').map(e => e.key), start: key })}
               />
             )}
           </aside>
@@ -384,6 +454,23 @@ export default function Explorer() {
             refresh();
           }} />
       )}
+
+      {dialog?.kind === 'new-folder' && (
+        <NewFolderDialog bucket={bucket} prefix={prefix} entries={entries} onClose={() => setDialog(null)}
+          onDone={key => {
+            setDialog(null);
+            showToast('폴더를 만들었습니다');
+            markFresh(bucket.name, [key]);
+            setSelected(key);
+            setShowDetail(true);
+            refresh();
+          }} />
+      )}
+      {viewer && (
+        <ImageViewer bucket={bucket} keys={viewer.keys} start={viewer.start} onMove={setSelected} onClose={() => setViewer(null)} />
+      )}
+      {dropHover !== null && <DropOverlay count={dropHover} dest={`${bucket.name}/${prefix}`} blocked={dropBlock} />}
+      {uploads && <UploadPanel rows={uploads} onClose={() => setUploads(null)} />}
 
       {settingsOpen && (
         <SettingsDialog who={who} keyMode={account !== null} loggedIn={view !== 'auth'}
