@@ -473,7 +473,7 @@ export default function Explorer() {
       {uploads && <UploadPanel rows={uploads} onClose={() => setUploads(null)} />}
 
       {settingsOpen && (
-        <SettingsDialog who={who} keyMode={account !== null} loggedIn={view !== 'auth'}
+        <SettingsDialog who={who} keyMode={account !== null} loggedIn={view !== 'auth'} uploading={uploading}
           onClose={() => setSettingsOpen(false)} onLoggedIn={refresh}
           onLoggedOut={() => {
             setSettingsOpen(false);

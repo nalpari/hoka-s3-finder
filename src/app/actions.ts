@@ -1,4 +1,4 @@
-import { invoke, isTauri } from '@tauri-apps/api/core';
+import { Channel, invoke, isTauri } from '@tauri-apps/api/core';
 import type { Bucket } from '@/lib/buckets';
 import type { S3Item } from '@/lib/view';
 
@@ -31,6 +31,14 @@ export const startLoginAction = () => call<{ userCode: string; verificationUriCo
 export const finishLoginAction = () => call<null>('finish_login');
 export const logoutAction = () => call<null>('logout');
 export const keyLoginAction = (accessKeyId: string, secretAccessKey: string) => call<null>('key_login', { accessKeyId, secretAccessKey });
+// 새 버전이 있으면 { version }, 최신이면 null
+export const checkUpdateAction = () => call<{ version: string } | null>('check_update');
+// 성공하면 앱이 다시 시작돼 돌아오지 않는다. onProgress는 받은 비율(0~100)
+export function installUpdateAction(onProgress: (percent: number) => void) {
+  const progress = new Channel<number>();
+  progress.onmessage = onProgress;
+  return call<null>('install_update', { progress });
+}
 // SSO면 null, 액세스 키면 키 ID 끝 4자리와 그 키로 찾은 버킷
 export type KeyAccount = { tail: string; buckets: Bucket[] };
 export const keyAccountAction = () => call<KeyAccount | null>('key_account');

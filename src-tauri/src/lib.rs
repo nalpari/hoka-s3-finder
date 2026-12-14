@@ -37,6 +37,8 @@ pub fn run() {
       commands::get_preview,
       commands::rename_entry,
       commands::delete_entries,
+      update::check_update,
+      update::install_update,
       commands::start_login,
       commands::finish_login,
       commands::logout,
