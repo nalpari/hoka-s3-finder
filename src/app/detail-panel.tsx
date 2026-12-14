@@ -128,8 +128,8 @@ function FileDetail({ bucket, entry, searching, back, writeBlock, copy, onToast 
 }
 
 // 체크박스로 하나 이상 고르면 상세 대신 나온다.
-export function SelectionPanel({ entries, writable, onClear, onDelete, onBack }: {
-  entries: Entry[]; writable: boolean; onClear(): void; onDelete(): void; onBack(): void;
+export function SelectionPanel({ entries, writable, onClear, onExport, onCopyUrls, onDelete, onBack }: {
+  entries: Entry[]; writable: boolean; onClear(): void; onExport(): void; onCopyUrls?: () => void; onDelete(): void; onBack(): void;
 }) {
   const folders = entries.filter(e => e.kind === 'folder');
   const objects = entries.reduce((n, e) => n + (e.kind === 'folder' ? e.count : 1), 0);
@@ -145,6 +145,10 @@ export function SelectionPanel({ entries, writable, onClear, onDelete, onBack }:
         {entries.slice(0, 8).map(e => <li key={e.key}>{e.key}</li>)}
         {entries.length > 8 && <li className="more">외 {entries.length - 8}개</li>}
       </ul>
+      <div className="row-actions">
+        <button className="btn primary wide" type="button" onClick={onExport}>엑셀(CSV)로 저장</button>
+        {onCopyUrls && <button className="btn wide" type="button" onClick={onCopyUrls}>공개 URL 복사</button>}
+      </div>
       {writable && tooBig.length > 0 && (
         <p className="note"><strong>{tooBig.map(e => e.name).join(', ')}</strong> 폴더는 객체가 1,000개를 넘어 한 번에 지울 수 없습니다. 빼고 고르거나 하위 폴더로 나눠서 지우세요.</p>
       )}

@@ -344,6 +344,19 @@ pub async fn download_object(state: tauri::State<'_, AppState>, bucket: String, 
   Ok(respond(download(&state, &bucket, &key, &path).await, &format!("내려받기 {key}")))
 }
 
+// 저장 대화상자에서 고른 경로에 엑셀용 CSV를 쓴다. 다른 종류의 파일을 덮어쓰지 않게 .csv만 받는다.
+pub async fn save_csv_to(path: &Path, contents: &str) -> Result<(), AppError> {
+  if !path.extension().is_some_and(|e| e.eq_ignore_ascii_case("csv")) {
+    return Err(AppError::Op("CSV 파일로만 저장할 수 있습니다".into()));
+  }
+  tokio::fs::write(path, contents).await.map_err(|e| AppError::Op(format!("저장하지 못했습니다: {e}")))
+}
+
+#[tauri::command]
+pub async fn save_csv(path: String, contents: String) -> Result<Value, ()> {
+  Ok(respond(save_csv_to(Path::new(&path), &contents).await, "엑셀 저장"))
+}
+
 #[cfg(test)]
 mod tests {
   use super::*;
@@ -404,6 +417,17 @@ mod tests {
     assert!(write_stream_to(&p, Failing(false)).await.is_err());
     assert_eq!(std::fs::read(&p).unwrap(), b"old");
     assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
+  }
+
+  #[tokio::test]
+  async fn save_csv_only_writes_csv() {
+    let dir = tempfile::tempdir().unwrap();
+    let csv = dir.path().join("a.CSV");
+    save_csv_to(&csv, "x,y").await.unwrap();
+    assert_eq!(std::fs::read_to_string(&csv).unwrap(), "x,y");
+    let exe = dir.path().join("a.exe");
+    assert_eq!(op_msg(save_csv_to(&exe, "x").await), "CSV 파일로만 저장할 수 있습니다");
+    assert!(!exe.exists());
   }
 
   #[tokio::test]

@@ -33,4 +33,5 @@ export const keyLoginAction = (accessKeyId: string, secretAccessKey: string) => 
 // SSO면 null, 액세스 키면 키 ID 끝 4자리와 그 키로 찾은 버킷
 export type KeyAccount = { tail: string; buckets: Bucket[] };
 export const keyAccountAction = () => call<KeyAccount | null>('key_account');
+export const saveCsvAction = (path: string, contents: string) => call<null>('save_csv', { path, contents });
 export const downloadAction = (bucket: string, key: string, path: string) => call<null>('download_object', { bucket, key, path });

@@ -4,7 +4,9 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { CONFIG } from '@/config';
 import type { Bucket } from '@/lib/buckets';
 import { fmtDate, fmtSize, folderEntries, parentOf, previewKind, searchEntries, sortEntries, type Entry, type S3Item, type SortKey } from '@/lib/view';
-import { keyAccountAction, listItems, type KeyAccount } from './actions';
+import { save } from '@tauri-apps/plugin-dialog';
+import { exportRows, toCsv } from '@/lib/export';
+import { keyAccountAction, listItems, saveCsvAction, type KeyAccount } from './actions';
 import { DetailPanel, SelectionPanel } from './detail-panel';
 import { DeleteDialog, DeleteManyDialog, RenameDialog } from './entry-dialogs';
 import { LoginForm } from './login';
@@ -147,6 +149,24 @@ export default function Explorer() {
     const keys = checkedEntries.map(e => e.key);
     setChecked(keys.includes(key) ? keys.filter(k => k !== key) : [...keys, key]);
   };
+  // 체크한 항목(폴더는 안의 파일까지)을 엑셀에서 바로 열리는 CSV로 저장한다.
+  async function exportChecked() {
+    const rows = exportRows(items, checkedEntries, bucket.publicBaseUrl);
+    try {
+      const path = await save({ defaultPath: `${bucket.name}-${fmtDate(new Date().toISOString()).slice(0, 10)}.csv`, filters: [{ name: 'CSV (엑셀)', extensions: ['csv'] }] });
+      if (!path) return;
+      const r = await saveCsvAction(path, toCsv(rows));
+      showToast(r.ok ? `엑셀(CSV)로 저장했습니다: 파일 ${rows.length}개` : r.message);
+    } catch (e) {
+      showToast(String(e));
+    }
+  }
+  // 붙여넣을 곳(메신저·엑셀)에서 한 줄에 하나씩 보이게 줄바꿈으로 잇는다.
+  function copyCheckedUrls() {
+    const urls = exportRows(items, checkedEntries, bucket.publicBaseUrl).map(r => r[5]);
+    navigator.clipboard.writeText(urls.join('\n'))
+      .then(() => showToast(`공개 URL ${urls.length}개를 복사했습니다`), e => showToast(String(e)));
+  }
   const allChecked = entries.length > 0 && checkedEntries.length === entries.length;
 
   const who = account
@@ -299,7 +319,8 @@ export default function Explorer() {
           </section>
           <aside className="detail" aria-label="선택한 항목">
             {view === 'ok' && checkedEntries.length > 0 && (
-              <SelectionPanel entries={checkedEntries} writable={bucket.writable === true} onClear={() => setChecked([])}
+              <SelectionPanel entries={checkedEntries} writable={bucket.writable === true} onClear={() => setChecked([])} onExport={exportChecked}
+                onCopyUrls={bucket.publicBaseUrl ? copyCheckedUrls : undefined}
                 onDelete={() => setDialog({ kind: 'delete-many', entries: checkedEntries })} onBack={() => setShowDetail(false)} />
             )}
             {view === 'ok' && checkedEntries.length === 0 && (
