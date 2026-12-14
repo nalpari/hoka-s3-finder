@@ -17,7 +17,8 @@ static FOUND: Mutex<Option<Update>> = Mutex::new(None);
 struct Busy;
 impl Busy {
   fn take() -> Option<Busy> {
-    (!BUSY.swap(true, Ordering::SeqCst)).then_some(Busy)
+    // then_some이면 실패할 때도 Busy를 만들었다 버려 Drop이 남의 잠금을 푼다.
+    (!BUSY.swap(true, Ordering::SeqCst)).then(|| Busy)
   }
 }
 impl Drop for Busy {
@@ -119,6 +120,7 @@ mod tests {
     let first = Busy::take();
     assert!(first.is_some());
     assert!(Busy::take().is_none());
+    assert!(Busy::take().is_none()); // 거절된 요청이 잠금을 풀지 않는다
     drop(first);
     assert!(Busy::take().is_some());
   }

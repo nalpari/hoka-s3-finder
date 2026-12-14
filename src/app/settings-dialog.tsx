@@ -121,12 +121,12 @@ export function SettingsDialog({ who, keyMode, loggedIn, uploading, onLoggedIn, 
                   <div className="confirm">
                     <p>{keyMode ? '로그아웃할까요? 이 PC에 저장된 액세스 키가 지워집니다.' : '로그아웃할까요? 다시 쓰려면 브라우저에서 로그인을 승인해야 합니다.'}</p>
                     <button className="btn" type="button" onClick={() => setConfirming(false)} disabled={busy}>취소</button>
-                    <button className="btn danger solid" type="button" onClick={logout} disabled={busy}>{busy ? '로그아웃 중…' : '로그아웃'}</button>
+                    <button className="btn danger solid" type="button" onClick={logout} disabled={busy || installing}>{busy ? '로그아웃 중…' : '로그아웃'}</button>
                   </div>
                 ) : (
                   <div className="account">
                     <span className="muted">{who}</span>
-                    <button className="btn danger" type="button" onClick={() => setConfirming(true)}>로그아웃</button>
+                    <button className="btn danger" type="button" onClick={() => setConfirming(true)} disabled={installing}>로그아웃</button>
                   </div>
                 )}
                 <div className="err" role="status">{failure}</div>

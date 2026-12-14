@@ -138,7 +138,13 @@ pub async fn write_stream_to(path: &Path, mut body: impl AsyncRead + Unpin) -> R
   let copied = tokio::io::copy(&mut body, &mut file).await;
   drop(file);
   let done = match copied {
-    Ok(_) => tokio::fs::rename(&tmp, path).await,
+    Ok(_) => {
+      // 덮어쓸 때 원래 파일의 권한(맥에서 본인만 읽기 등)을 그대로 둔다.
+      if let Ok(m) = tokio::fs::metadata(path).await {
+        let _ = tokio::fs::set_permissions(&tmp, m.permissions()).await;
+      }
+      tokio::fs::rename(&tmp, path).await
+    }
     Err(e) => Err(e),
   };
   if let Err(e) = done {
@@ -204,14 +210,20 @@ pub async fn finish_login_inner(state: &AppState, path: &Path) -> Result<Value, 
   let started = state.login_gen.load(Ordering::SeqCst);
   let p = state.pending.lock().unwrap().take().ok_or_else(|| AppError::Op("로그인을 다시 시작하세요".into()))?;
   sso::finish_login(state.sso.as_ref(), &p, path, |d| tokio::time::sleep(Duration::from_millis(d)), now_ms).await?;
-  // 기다리는 사이 키로 로그인했거나 로그아웃했으면 늦은 승인은 버린다. 아니면 방금 저장한 키를 지운다.
-  if state.login_gen.load(Ordering::SeqCst) != started {
-    sso::logout(state.sso.as_ref(), path).await?;
-    return Err(AppError::Op("다른 방법으로 로그인해 SSO 로그인을 취소했습니다".into()));
-  }
   state.roles.clear().await;
-  forget_key(state)?;
-  Ok(Value::Null)
+  // 기다리는 사이 키로 로그인했거나 로그아웃했으면 늦은 승인은 버린다. 아니면 저장된 키를 지운다.
+  // 확인과 지우기를 키 잠금 안에서 해, 그 사이 키 로그인(같은 잠금에서 저장)이 끼어들지 못하게 한다.
+  {
+    let mut key = state.key.lock().unwrap();
+    if state.login_gen.load(Ordering::SeqCst) == started {
+      state.keys.delete()?;
+      *key = None;
+      state.key_buckets.lock().unwrap().clear();
+      return Ok(Value::Null);
+    }
+  }
+  sso::logout(state.sso.as_ref(), path).await?;
+  Err(AppError::Op("다른 방법으로 로그인해 SSO 로그인을 취소했습니다".into()))
 }
 
 fn forget_key(state: &AppState) -> Result<(), AppError> {
@@ -235,10 +247,13 @@ pub async fn key_login_inner(state: &AppState, path: &Path, key: AccessKey, clie
     }
     r => r?,
   };
-  state.login_gen.fetch_add(1, Ordering::SeqCst);
-  state.keys.save(&key)?;
-  *state.key.lock().unwrap() = Some(key);
-  *state.key_buckets.lock().unwrap() = buckets;
+  {
+    let mut k = state.key.lock().unwrap(); // finish_login_inner의 확인·지우기와 겹치지 않게
+    state.login_gen.fetch_add(1, Ordering::SeqCst);
+    state.keys.save(&key)?;
+    *k = Some(key);
+    *state.key_buckets.lock().unwrap() = buckets;
+  }
   state.pending.lock().unwrap().take();
   sso::logout(state.sso.as_ref(), path).await?;
   state.roles.clear().await;
@@ -516,6 +531,18 @@ mod tests {
     let p = dir.path().join("x.bin");
     write_stream_to(&p, &b"hello world"[..]).await.unwrap();
     assert_eq!(std::fs::read(&p).unwrap(), b"hello world");
+  }
+
+  #[cfg(unix)]
+  #[tokio::test]
+  async fn overwrite_keeps_file_permissions() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let p = dir.path().join("a.csv");
+    std::fs::write(&p, "old").unwrap();
+    std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o600)).unwrap();
+    save_csv_to(&p, "new").await.unwrap();
+    assert_eq!(std::fs::metadata(&p).unwrap().permissions().mode() & 0o777, 0o600);
   }
 
   #[tokio::test]
