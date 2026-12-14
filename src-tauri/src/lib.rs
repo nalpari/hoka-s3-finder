@@ -25,7 +25,8 @@ pub fn run() {
       if let tauri::WindowEvent::DragDrop(tauri::DragDropEvent::Drop { paths, .. }) = event
         && let Some(state) = window.try_state::<commands::AppState>()
       {
-        *state.dropped.lock().unwrap() = paths.iter().cloned().collect();
+        // 덮어쓰지 않고 쌓는다. 올리는 중에 다른 파일을 놓아도(화면은 막지만 이 이벤트는 온다) 남은 파일이 거절되지 않게.
+        state.dropped.lock().unwrap().extend(paths.iter().cloned());
       }
     })
     .plugin(tauri_plugin_dialog::init())

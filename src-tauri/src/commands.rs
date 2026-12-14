@@ -25,7 +25,7 @@ pub struct AppState {
   pub keys: Box<dyn KeyStore>,
   pub key: Mutex<Option<AccessKey>>, // 저장된 액세스 키. 있으면 SSO 대신 쓴다
   pub key_buckets: Mutex<Vec<(String, String)>>, // 키로 찾은 (버킷, 리전). 키 로그인과 key_account가 채운다
-  pub dropped: Mutex<HashSet<PathBuf>>, // 사용자가 방금 창에 끌어다 놓은 파일. 올리기는 이 경로만 읽는다 (lib.rs가 채운다)
+  pub dropped: Mutex<HashSet<PathBuf>>, // 이번 실행에서 사용자가 창에 끌어다 놓은 파일. 올리기는 이 경로만 읽는다 (lib.rs가 채운다)
 }
 
 impl AppState {
