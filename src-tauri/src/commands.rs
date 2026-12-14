@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -26,6 +26,7 @@ pub struct AppState {
   pub key: Mutex<Option<AccessKey>>, // 저장된 액세스 키. 있으면 SSO 대신 쓴다
   pub key_buckets: Mutex<Vec<(String, String)>>, // 키로 찾은 (버킷, 리전). 키 로그인과 key_account가 채운다
   pub dropped: Mutex<HashSet<PathBuf>>, // 이번 실행에서 사용자가 창에 끌어다 놓은 파일. 올리기는 이 경로만 읽는다 (lib.rs가 채운다)
+  pub planned: Mutex<HashMap<String, (String, String)>>, // prepare_upload가 승인한 경로 → (버킷, key). upload_file은 이 짝만, 한 번씩 올린다
 }
 
 impl AppState {
@@ -53,6 +54,7 @@ impl AppState {
       key: Mutex::new(OsKeyStore.load()),
       key_buckets: Mutex::new(Vec::new()),
       dropped: Mutex::default(),
+      planned: Mutex::default(),
     }
   }
 }
@@ -302,16 +304,20 @@ async fn prepare(state: &AppState, bucket: &str, prefix: &str, paths: &[String])
   let plan: Vec<Value> = paths
     .iter()
     .zip(files)
-    .zip(keys)
+    .zip(&keys)
     .map(|((path, (name, size)), key)| json!({ "path": path, "name": name, "size": size, "key": key }))
     .collect();
+  state.planned.lock().unwrap().extend(paths.iter().zip(&keys).map(|(p, k)| (p.clone(), (b.name.clone(), k.clone()))));
   Ok(json!(plan))
 }
 
 async fn upload(state: &AppState, bucket: &str, key: &str, path: &str) -> Result<(), AppError> {
   let (b, c) = find_bucket(state, bucket)?;
   ops::assert_writable(&b)?;
-  assert_dropped(state, &[path.to_string()])?;
+  // 올리기 확인(prepare)이 승인한 경로·key 짝만, 한 번만 올린다. 화면 코드가 뚫려도 다른 key나 제한을 넘는 업로드는 못 한다.
+  if state.planned.lock().unwrap().remove(path) != Some((b.name.clone(), key.to_string())) {
+    return Err(AppError::Op(format!("올리기 확인을 거친 파일만 올릴 수 있습니다: {path}")));
+  }
   let files = local_files(&[path.to_string()]).await?;
   if files[0].1 > ops::MAX_UPLOAD_BYTES {
     return Err(AppError::Op(format!("100MB가 넘는 파일은 올릴 수 없습니다: {}", files[0].0)));
@@ -573,6 +579,7 @@ mod tests {
       key: Mutex::new(None),
       key_buckets: Mutex::new(Vec::new()),
       dropped: Mutex::default(),
+      planned: Mutex::default(),
     }
   }
   fn op_msg<T: std::fmt::Debug>(r: Result<T, AppError>) -> String {
@@ -615,10 +622,27 @@ mod tests {
     let s = state(Arc::new(NoApi));
     let other = "C:/Users/me/secret.txt".to_string();
     assert!(op_msg(prepare(&s, "hoka-qd-contents", "", std::slice::from_ref(&other)).await).starts_with("끌어다 놓은 파일만"));
-    assert!(op_msg(upload(&s, "hoka-qd-contents", "a", &other).await).starts_with("끌어다 놓은 파일만"));
     // 끌어다 놓은 경로면 검사를 지나 다음 단계(파일 읽기)로 간다
     s.dropped.lock().unwrap().insert(PathBuf::from(&other));
-    assert!(op_msg(prepare(&s, "hoka-qd-contents", "", &[other]).await).starts_with("파일을 읽지 못했습니다"));
+    assert!(op_msg(prepare(&s, "hoka-qd-contents", "", std::slice::from_ref(&other)).await).starts_with("파일을 읽지 못했습니다"));
+  }
+
+  #[tokio::test]
+  async fn upload_takes_only_the_planned_key_once() {
+    let s = state(Arc::new(NoApi));
+    let p = "C:/Users/me/a.png".to_string();
+    let refused = "올리기 확인을 거친 파일만";
+    s.dropped.lock().unwrap().insert(PathBuf::from(&p));
+    // 끌어다 놓았어도 확인을 거치지 않았으면 거절
+    assert!(op_msg(upload(&s, "hoka-qd-contents", "bo/a.png", &p).await).starts_with(refused));
+    let plan = |key: &str| s.planned.lock().unwrap().insert(p.clone(), ("hoka-qd-contents".into(), key.into()));
+    // 승인한 것과 다른 key면 거절
+    plan("bo/a.png");
+    assert!(op_msg(upload(&s, "hoka-qd-contents", "other/a.png", &p).await).starts_with(refused));
+    // 짝이 맞으면 다음 단계(파일 읽기)로 가고, 승인은 한 번 쓰면 사라진다
+    plan("bo/a.png");
+    assert!(op_msg(upload(&s, "hoka-qd-contents", "bo/a.png", &p).await).starts_with("파일을 읽지 못했습니다"));
+    assert!(op_msg(upload(&s, "hoka-qd-contents", "bo/a.png", &p).await).starts_with(refused));
   }
 
   #[tokio::test]
