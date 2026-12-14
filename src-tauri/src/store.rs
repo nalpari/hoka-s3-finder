@@ -112,8 +112,19 @@ impl Store for S3Store {
       Some(p) => ByteStream::from_path(p).await.map_err(|e| AppError::Op(format!("파일을 읽지 못했습니다: {e}")))?,
       None => ByteStream::from_static(b""),
     };
-    self.client.put_object().bucket(bucket).key(key).content_type(content_type).body(body).send().await?;
-    Ok(())
+    // If-None-Match: * 는 같은 key가 생겨 있으면 S3가 쓰기를 거절한다. 확인과 쓰기 사이에 누가 먼저 올려도 덮어쓰지 않는다.
+    let mut req = self.client.put_object().bucket(bucket).key(key).if_none_match("*").content_type(content_type).body(body);
+    // SVG는 안에 스크립트가 있을 수 있어 공개 URL을 직접 열면 내려받게 한다. <img>로 쓸 때는 그대로 보인다.
+    if content_type.starts_with("image/svg") {
+      req = req.content_disposition("attachment");
+    }
+    match req.send().await {
+      Ok(_) => Ok(()),
+      Err(e) if e.raw_response().is_some_and(|r| matches!(r.status().as_u16(), 409 | 412)) => {
+        Err(AppError::Op(format!("같은 이름의 파일이 이미 있습니다: {key}")))
+      }
+      Err(e) => Err(e.into()),
+    }
   }
 }
 
@@ -235,6 +246,25 @@ mod tests {
     let raw = mock!(Client::head_object)
       .then_http_response(|| HttpResponse::new(404.try_into().unwrap(), SdkBody::from("<Error><Code>NoSuchKey</Code></Error>")));
     assert!(!store(mock_client!(aws_sdk_s3, [&raw])).exists("bk", "a").await.unwrap());
+  }
+
+  #[tokio::test]
+  async fn put_never_overwrites_and_svg_downloads() {
+    use aws_sdk_s3::operation::put_object::PutObjectOutput;
+    let svg = mock!(Client::put_object)
+      .match_requests(|r| r.if_none_match() == Some("*") && r.content_disposition() == Some("attachment"))
+      .then_output(|| PutObjectOutput::builder().build());
+    store(mock_client!(aws_sdk_s3, [&svg])).put("bk", "a.svg", None, "image/svg+xml").await.unwrap();
+    let png = mock!(Client::put_object)
+      .match_requests(|r| r.if_none_match() == Some("*") && r.content_disposition().is_none())
+      .then_output(|| PutObjectOutput::builder().build());
+    store(mock_client!(aws_sdk_s3, [&png])).put("bk", "a.png", None, "image/png").await.unwrap();
+    let taken = mock!(Client::put_object)
+      .then_http_response(|| HttpResponse::new(412.try_into().unwrap(), SdkBody::from("<Error><Code>PreconditionFailed</Code></Error>")));
+    match store(mock_client!(aws_sdk_s3, [&taken])).put("bk", "a.png", None, "image/png").await {
+      Err(AppError::Op(m)) => assert_eq!(m, "같은 이름의 파일이 이미 있습니다: a.png"),
+      other => panic!("{other:?}"),
+    }
   }
 
   #[tokio::test]

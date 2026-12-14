@@ -69,6 +69,7 @@ export default function Explorer() {
   const [toast, setToast] = useState({ text: '', show: false });
   const toastTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const searchRef = useRef<HTMLInputElement>(null);
+  const shownView = useRef(''); // 지금 보이는 버킷·폴더·검색어. 늦게 끝난 업로드가 보던 화면을 바꾸지 않게 비교한다
   const query = queryInput.trim();
   // 액세스 키면 그 키로 찾은 버킷, SSO면 config.json 버킷
   const buckets = account?.buckets ?? CONFIG.buckets;
@@ -181,6 +182,8 @@ export default function Explorer() {
   }
   const allChecked = entries.length > 0 && checkedEntries.length === entries.length;
 
+  useEffect(() => { shownView.current = `${bucket.name}\n${prefix}\n${query}`; });
+
   const isFresh = (key: string) => fresh.has(`${bucket.name}\n${key}`);
   const markFresh = (bucketName: string, keys: string[]) => setFresh(f => new Set([...f, ...keys.map(k => `${bucketName}\n${k}`)]));
 
@@ -195,6 +198,7 @@ export default function Explorer() {
   // 모두 검사한 뒤 하나씩 올린다. 하나가 실패해도 나머지는 계속 올리고 끝에 결과를 남긴다.
   async function uploadFiles(paths: string[]) {
     const target = bucket.name;
+    const startView = `${bucket.name}\n${prefix}\n${query}`;
     setUploading(true);
     const plan = await prepareUploadAction(target, prefix, paths);
     if (!plan.ok) {
@@ -217,7 +221,8 @@ export default function Explorer() {
       setUploads(null);
       showToast(`올렸습니다: 파일 ${done.length}개`);
     }
-    if (done[0]) {
+    // 올리는 사이 다른 폴더로 갔으면 그 화면의 선택은 건드리지 않는다(NEW 표시만 남는다).
+    if (done[0] && shownView.current === startView) {
       setSelected(done[0]);
       setShowDetail(true);
     }

@@ -19,6 +19,15 @@ pub fn run() {
       }
       Ok(())
     })
+    // 올리기 명령이 실제로 끌어다 놓은 파일만 읽도록, 드롭 경로를 화면을 거치지 않고 Rust가 직접 받아 둔다.
+    .on_window_event(|window, event| {
+      use tauri::Manager;
+      if let tauri::WindowEvent::DragDrop(tauri::DragDropEvent::Drop { paths, .. }) = event
+        && let Some(state) = window.try_state::<commands::AppState>()
+      {
+        *state.dropped.lock().unwrap() = paths.iter().cloned().collect();
+      }
+    })
     .plugin(tauri_plugin_dialog::init())
     .plugin(tauri_plugin_opener::init())
     .plugin(tauri_plugin_updater::Builder::new().build())

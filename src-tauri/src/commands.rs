@@ -1,4 +1,5 @@
-use std::path::Path;
+use std::collections::HashSet;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -24,6 +25,7 @@ pub struct AppState {
   pub keys: Box<dyn KeyStore>,
   pub key: Mutex<Option<AccessKey>>, // 저장된 액세스 키. 있으면 SSO 대신 쓴다
   pub key_buckets: Mutex<Vec<(String, String)>>, // 키로 찾은 (버킷, 리전). 키 로그인과 key_account가 채운다
+  pub dropped: Mutex<HashSet<PathBuf>>, // 사용자가 방금 창에 끌어다 놓은 파일. 올리기는 이 경로만 읽는다 (lib.rs가 채운다)
 }
 
 impl AppState {
@@ -50,6 +52,7 @@ impl AppState {
       keys: Box::new(OsKeyStore),
       key: Mutex::new(OsKeyStore.load()),
       key_buckets: Mutex::new(Vec::new()),
+      dropped: Mutex::default(),
     }
   }
 }
@@ -281,9 +284,19 @@ async fn local_files(paths: &[String]) -> Result<Vec<(String, u64)>, AppError> {
   Ok(files)
 }
 
+// 화면이 넘긴 경로가 실제로 끌어다 놓은 파일인지. 화면 코드가 뚫려도 다른 로컬 파일은 읽어 올리지 않는다.
+fn assert_dropped(state: &AppState, paths: &[String]) -> Result<(), AppError> {
+  let dropped = state.dropped.lock().unwrap();
+  if let Some(p) = paths.iter().find(|p| !dropped.contains(Path::new(p))) {
+    return Err(AppError::Op(format!("끌어다 놓은 파일만 올릴 수 있습니다: {p}")));
+  }
+  Ok(())
+}
+
 async fn prepare(state: &AppState, bucket: &str, prefix: &str, paths: &[String]) -> Result<Value, AppError> {
   let (b, c) = find_bucket(state, bucket)?;
   ops::assert_writable(&b)?;
+  assert_dropped(state, paths)?;
   let files = local_files(paths).await?;
   let keys = ops::plan_upload(&store(state, c).await?, &b, prefix, &files).await?;
   let plan: Vec<Value> = paths
@@ -298,6 +311,7 @@ async fn prepare(state: &AppState, bucket: &str, prefix: &str, paths: &[String])
 async fn upload(state: &AppState, bucket: &str, key: &str, path: &str) -> Result<(), AppError> {
   let (b, c) = find_bucket(state, bucket)?;
   ops::assert_writable(&b)?;
+  assert_dropped(state, &[path.to_string()])?;
   let files = local_files(&[path.to_string()]).await?;
   if files[0].1 > ops::MAX_UPLOAD_BYTES {
     return Err(AppError::Op(format!("100MB가 넘는 파일은 올릴 수 없습니다: {}", files[0].0)));
@@ -558,6 +572,7 @@ mod tests {
       keys: Box::new(MemKeys::default()),
       key: Mutex::new(None),
       key_buckets: Mutex::new(Vec::new()),
+      dropped: Mutex::default(),
     }
   }
   fn op_msg<T: std::fmt::Debug>(r: Result<T, AppError>) -> String {
@@ -593,6 +608,17 @@ mod tests {
     assert_eq!(op_msg(new_folder(&s, "hoka-qd-interface-data", "", "a").await), ro);
     assert_eq!(op_msg(prepare(&s, "hoka-qd-interface-data", "", &["x".into()]).await), ro);
     assert_eq!(op_msg(upload(&s, "hoka-qd-interface-data", "a", "x").await), ro);
+  }
+
+  #[tokio::test]
+  async fn upload_reads_only_dropped_files() {
+    let s = state(Arc::new(NoApi));
+    let other = "C:/Users/me/secret.txt".to_string();
+    assert!(op_msg(prepare(&s, "hoka-qd-contents", "", std::slice::from_ref(&other)).await).starts_with("끌어다 놓은 파일만"));
+    assert!(op_msg(upload(&s, "hoka-qd-contents", "a", &other).await).starts_with("끌어다 놓은 파일만"));
+    // 끌어다 놓은 경로면 검사를 지나 다음 단계(파일 읽기)로 간다
+    s.dropped.lock().unwrap().insert(PathBuf::from(&other));
+    assert!(op_msg(prepare(&s, "hoka-qd-contents", "", &[other]).await).starts_with("파일을 읽지 못했습니다"));
   }
 
   #[tokio::test]

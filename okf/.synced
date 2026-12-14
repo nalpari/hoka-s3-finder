@@ -22,15 +22,15 @@ b86bd69a6b2c5552e9eac135509516fa04ba97d9 src-tauri/icons/Square44x44Logo.png
 d527fe4bb6ae77b618b5e5705b2e6f04f65f7095 src-tauri/icons/icon.icns
 c8d1fa1853add1f1a79f392e6bde67c0f90911ef src-tauri/icons/icon.ico
 da84aebe46215dbcf8b39d5a77aa54875d723833 src-tauri/icons/icon.png
-076dc3374be896cf446134bb352f9c5a405d5327 src-tauri/src/commands.rs
+bf902eb49dd74082433fffb337550c3d851c4950 src-tauri/src/commands.rs
 a2d30cd9d532f93209d67b99799c8efe2777e705 src-tauri/src/config.rs
 b1af24569f947507429ff0db466ee78b983130e1 src-tauri/src/errors.rs
 fc800b6e9b750ae32f7cee664069bfe522ec25aa src-tauri/src/keys.rs
-86dda064e12e9ae3b3bc70a219968dce6f2e24b9 src-tauri/src/lib.rs
+ecf23f4862879521471e0d902afa72538427578d src-tauri/src/lib.rs
 ad5fe8399171d9868f379145ab3cf0330fb7c1c8 src-tauri/src/main.rs
 44627701f79bb5cadfd0e6b55f3c9facd49f1212 src-tauri/src/ops.rs
 f32de46abc191b20f667c83145d884a58a541ad0 src-tauri/src/sso.rs
-eeba2cca4c20bb6480683b847c6cdab6a130de03 src-tauri/src/store.rs
+4e37783fb0968526733a04824860205147b28b45 src-tauri/src/store.rs
 f4fe9e8482e4a9869bd333ce51e5882792f9a212 src-tauri/src/update.rs
 378f17cc478b66c4afae922c8c0a6cbe64479598 src-tauri/tauri.conf.json
 f7ac575d622c336f4b49666d3e7a7d7bd113f93c src-tauri/tests/opener_scope.rs
@@ -38,7 +38,7 @@ f7ac575d622c336f4b49666d3e7a7d7bd113f93c src-tauri/tests/opener_scope.rs
 24fd57d27ea12ce82f7b805f77c9f0e28c415be5 src/app/actions.ts
 77614fb1b99d4f3c11ec8de9fb53c8bab924e1af src/app/detail-panel.tsx
 82fdb65b5554148d2980d1dd673cb862ec22a406 src/app/entry-dialogs.tsx
-e8f36241875636a118a04b3cbd980383c79521e1 src/app/explorer.tsx
+f118d3b62552449f25d1ed93529ba42f06fb534b src/app/explorer.tsx
 af98450595e8b8efd9e505cddc5ed705b665a4d8 src/app/favicon.ico
 da4271f1b6e78016e83929cd34172bb4177af36b src/app/globals.css
 489e5eef9f12b87580c4e31be86bc9009268ab3d src/app/layout.tsx
