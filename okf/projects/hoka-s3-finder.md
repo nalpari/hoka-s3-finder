@@ -63,7 +63,7 @@ Tauri 앱(Next 정적 화면 + Rust 명령)의 기능(목록·검색·미리보�
 
 - **로그인은 앱 안에서 한다.** "로그인" → 확인 코드와 "브라우저에서 열기" → 본인 회사 계정으로 승인. AWS SSO 기기 인증(AWS CLI와 같은 방식)이다. AWS CLI·`aws configure sso`·`~/.aws`는 쓰지 않는다[^sso].
 - 받은 SSO 토큰은 `~/.hoka-s3-finder/sso-token.json`(본인만 읽기)에 둔다. 역할 자격 증명은 이 토큰으로 그때그때 받는다. 토큰 자동 연장은 없어 보통 8~12시간마다 다시 로그인한다[^sso].
-- 화면은 정적으로 빌드(`out/`)해 Tauri 창에 담고, S3·SSO는 Rust 명령(`src-tauri/src`)이 처리한다. 열린 서버 포트가 없어 같은 네트워크의 다른 사람이 내 자격 증명으로 지울 수 없다. 개발 중에만 화면 서버가 `127.0.0.1:3000`에 뜬다[^package].
+- 화면은 정적으로 빌드(`out/`)해 Tauri 창에 담고, S3·SSO는 Rust 명령(`src-tauri/src`)이 처리한다. 열린 서버 포트가 없어 같은 네트워크의 다른 사람이 내 자격 증명으로 지울 수 없다. 개발 중에만 화면 서버가 `127.0.0.1:3000`에 뜬다[^package]. 이 주소를 일반 브라우저로 열면 Rust 쪽이 없어 S3를 못 다루므로, 화면은 `isTauri()`로 Tauri 호출을 막고 "데스크톱 앱에서만 쓸 수 있습니다" 배너만 띄운다(`getCurrentWindow()`는 브라우저에서 즉시 던지므로 반드시 먼저 확인한다)[^actions][^theme].
 - SSO 접속 정보·리전·버킷은 루트 `config.json` 한 파일에만 있다. 화면(`src/config.ts`가 읽어 타입을 붙인다)과 Rust(빌드 때 `include_str!`로 넣는다)가 같이 읽는다. 다른 프로젝트용 빌드는 이 파일만 바꿔 다시 빌드한다(앱 안 설정 화면 없음)[^config].
 - "브라우저에서 열기"는 기본 브라우저로 연다. 열 수 있는 주소는 `src-tauri/capabilities/default.json`에서 AWS 로그인 주소(`*.amazonaws.com`, `*.awsapps.com`, `*.app.aws`)로만 제한한다.
 - 개발 빌드(`pnpm tauri dev`)에서만 `S3_FINDER_DEV_PROFILE=<~/.aws 프로필>`을 주면 SSO 대신 그 프로필로 붙는다. 배포 빌드는 이 값을 무시하고 `~/.aws`를 읽지 않는다[^commands].

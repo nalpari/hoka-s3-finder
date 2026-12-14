@@ -2,6 +2,7 @@
 
 ## 2026-12-14
 
+- **hoka-s3-finder (웹으로 열 때 안내)**: [hoka-s3-finder](/projects/hoka-s3-finder.md) 실행 전제에 개발 주소를 브라우저로 열면 "데스크톱 앱에서만 쓸 수 있습니다"만 띄우고 Tauri 호출을 `isTauri()`로 막는다는 점을 적었다.
 - **hoka-s3-finder (여러 개 삭제 리뷰 반영, DEV-31)**: [hoka-s3-finder](/projects/hoka-s3-finder.md) 여러 개 삭제 항목에 합계 1,000개 제한과 그 이유, 실패 시 목록 다시 읽기를 적었다.
 
 ## 2026-12-11

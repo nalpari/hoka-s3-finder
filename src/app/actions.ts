@@ -1,4 +1,4 @@
-import { invoke } from '@tauri-apps/api/core';
+import { invoke, isTauri } from '@tauri-apps/api/core';
 import type { Bucket } from '@/lib/buckets';
 import type { S3Item } from '@/lib/view';
 
@@ -14,6 +14,8 @@ export type Preview = {
 
 // 명령은 실패도 값으로 돌려주지만, IPC 자체가 거부되면 같은 모양으로 바꿔 준다.
 async function call<T>(cmd: string, args?: Record<string, unknown>): Promise<ActionResult<T>> {
+  // 브라우저(pnpm dev 주소)로 열면 S3를 다루는 Rust 쪽이 없다.
+  if (!isTauri()) return { ok: false, message: '데스크톱 앱에서만 쓸 수 있습니다. 설치한 HOKA S3 Finder 앱으로 여세요.', auth: false };
   try {
     return await invoke<ActionResult<T>>(cmd, args);
   } catch (e) {
