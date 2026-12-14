@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, type FormEvent, type SyntheticEvent } from 'react';
 import type { Bucket } from '@/lib/buckets';
 import { plannedMoves, renameProblem, type Entry, type S3Item } from '@/lib/view';
-import { createFolderAction, deleteAction, deleteManyAction, renameAction } from './actions';
+import { createFolderAction, deleteManyAction, renameAction } from './actions';
 
 // 네이티브 <dialog>를 열고, 개발 모드의 effect 두 번 실행에도 한 번만 연다.
 export function useModal() {
@@ -95,8 +95,9 @@ export function RenameDialog({ bucket, items, entry, onDone, onClose }: {
   );
 }
 
-export function DeleteDialog({ bucket, entry, onDone, onClose }: {
-  bucket: Bucket; entry: Entry; onDone(removed: number): void; onClose(): void;
+// expected는 창을 열 때 본 객체 key 전부. 그 뒤 폴더에 새 파일이 생기면 서버가 아무것도 지우지 않는다.
+export function DeleteDialog({ bucket, entry, expected, onDone, onClose }: {
+  bucket: Bucket; entry: Entry; expected: string[]; onDone(removed: number): void; onClose(): void;
 }) {
   const ref = useModal();
   const [typed, setTyped] = useState('');
@@ -109,7 +110,7 @@ export function DeleteDialog({ bucket, entry, onDone, onClose }: {
     ev.preventDefault();
     setBusy(true);
     setFailure('');
-    const r = await deleteAction(bucket.name, entry.key);
+    const r = await deleteManyAction(bucket.name, [entry.key], expected);
     if (r.ok) return onDone(r.data);
     setFailure(r.message);
     setBusy(false);

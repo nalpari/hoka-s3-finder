@@ -57,7 +57,7 @@ export default function Explorer() {
   const [sort, setSort] = useState<Sort>({ by: 'name', dir: 'asc' });
   const [selected, setSelected] = useState<string | null>(null);
   const [showDetail, setShowDetail] = useState(false);
-  const [dialog, setDialog] = useState<{ kind: 'rename' | 'delete'; entry: Entry } | { kind: 'delete-many'; entries: Entry[]; keys: string[] } | { kind: 'new-folder' } | null>(null);
+  const [dialog, setDialog] = useState<{ kind: 'rename'; entry: Entry } | { kind: 'delete'; entry: Entry; keys: string[] } | { kind: 'delete-many'; entries: Entry[]; keys: string[] } | { kind: 'new-folder' } | null>(null);
   const [checks, setChecks] = useState<{ view: string; keys: ReadonlySet<string> }>({ view: '', keys: new Set() });
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [viewer, setViewer] = useState<{ keys: string[]; start: string } | null>(null);
@@ -407,7 +407,7 @@ export default function Explorer() {
                 searching={query !== ''}
                 onOpenFolder={enter}
                 onRename={() => { if (selectedEntry) setDialog({ kind: 'rename', entry: selectedEntry }); }}
-                onDelete={() => { if (selectedEntry) setDialog({ kind: 'delete', entry: selectedEntry }); }}
+                onDelete={() => { if (selectedEntry) setDialog({ kind: 'delete', entry: selectedEntry, keys: [...checkedObjectKeys(items, [selectedEntry])] }); }}
                 onBack={() => setShowDetail(false)}
                 onToast={showToast}
                 onView={key => setViewer({ keys: entries.filter(e => e.kind === 'file' && previewKind(e.key) === 'image').map(e => e.key), start: key })}
@@ -428,7 +428,7 @@ export default function Explorer() {
           }} />
       )}
       {dialog?.kind === 'delete' && (
-        <DeleteDialog bucket={bucket} entry={dialog.entry} onClose={() => setDialog(null)}
+        <DeleteDialog bucket={bucket} entry={dialog.entry} expected={dialog.keys} onClose={() => setDialog(null)}
           onDone={removed => {
             setDialog(null);
             showToast(`삭제했습니다: 객체 ${removed}개`);
@@ -473,7 +473,7 @@ export default function Explorer() {
       {uploads && <UploadPanel rows={uploads} onClose={() => setUploads(null)} />}
 
       {settingsOpen && (
-        <SettingsDialog who={who} keyMode={account !== null} loggedIn={view !== 'auth'}
+        <SettingsDialog who={who} keyMode={account !== null} loggedIn={view !== 'auth'} uploading={uploading}
           onClose={() => setSettingsOpen(false)} onLoggedIn={refresh}
           onLoggedOut={() => {
             setSettingsOpen(false);

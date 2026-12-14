@@ -127,6 +127,7 @@ pub async fn rename_entry(store: &dyn Store, bucket: &Bucket, from: &str, to: &s
   Ok(pairs.len())
 }
 
+#[cfg(test)] // 단일 삭제도 화면이 확인한 목록(expected)을 넘기는 delete_entries를 쓴다
 pub async fn delete_entry(store: &dyn Store, bucket: &Bucket, key: &str) -> Result<usize, AppError> {
   delete_entries(store, bucket, &[key.to_string()], None).await
 }

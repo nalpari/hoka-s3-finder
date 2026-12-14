@@ -3,16 +3,16 @@
 import { useEffect, useState, type KeyboardEvent } from 'react';
 import { getVersion } from '@tauri-apps/api/app';
 import { savedTheme, saveTheme, type Theme } from '@/lib/theme';
-import { logoutAction } from './actions';
+import { checkUpdateAction, installUpdateAction, logoutAction } from './actions';
 import { useModal } from './entry-dialogs';
 import { LoginForm } from './login';
 
-type Tab = 'display' | 'account';
-const TABS: [Tab, string][] = [['display', '화면'], ['account', '계정']];
+type Tab = 'display' | 'account' | 'about';
+const TABS: [Tab, string][] = [['display', '화면'], ['account', '계정'], ['about', '정보']];
 const THEMES: [Theme, string][] = [['system', '시스템 설정'], ['light', '라이트'], ['dark', '다크']];
 
-export function SettingsDialog({ who, keyMode, loggedIn, onLoggedIn, onLoggedOut, onClose }: {
-  who: string; keyMode: boolean; loggedIn: boolean; onLoggedIn(): void; onLoggedOut(): void; onClose(): void;
+export function SettingsDialog({ who, keyMode, loggedIn, uploading, onLoggedIn, onLoggedOut, onClose }: {
+  who: string; keyMode: boolean; loggedIn: boolean; uploading: boolean; onLoggedIn(): void; onLoggedOut(): void; onClose(): void;
 }) {
   const ref = useModal();
   const [tab, setTab] = useState<Tab>('display');
@@ -21,6 +21,9 @@ export function SettingsDialog({ who, keyMode, loggedIn, onLoggedIn, onLoggedOut
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState('');
+  // 업데이트: 확인 → (새 버전) [지금 업데이트] → 받는 중 %. 창을 다시 열면 처음부터.
+  const [upd, setUpd] = useState<{ phase: 'idle' | 'checking' | 'found' | 'installing'; version?: string; percent?: number; note?: string }>({ phase: 'idle' });
+  const installing = upd.phase === 'installing';
 
   useEffect(() => { getVersion().then(setVersion, () => {}); }, []);
 
@@ -39,6 +42,21 @@ export function SettingsDialog({ who, keyMode, loggedIn, onLoggedIn, onLoggedOut
     document.getElementById(`settings-tab-${next}`)?.focus();
   };
 
+  async function checkUpdate() {
+    setUpd({ phase: 'checking' });
+    const r = await checkUpdateAction();
+    if (!r.ok) return setUpd({ phase: 'idle', note: `확인하지 못했습니다: ${r.message}` });
+    setUpd(r.data ? { phase: 'found', version: r.data.version, note: `새 버전 ${r.data.version}이 있습니다` } : { phase: 'idle', note: '최신 버전입니다' });
+  }
+
+  async function installUpdate() {
+    if (uploading) return setUpd({ ...upd, note: '파일을 올리는 중에는 업데이트할 수 없습니다' });
+    setUpd({ ...upd, phase: 'installing', percent: 0 });
+    const r = await installUpdateAction(percent => setUpd(u => ({ ...u, percent })));
+    // 성공하면 앱이 다시 시작돼 여기까지 오지 않는다.
+    if (!r.ok) setUpd({ phase: 'idle', note: `업데이트하지 못했습니다: ${r.message}` });
+  }
+
   async function logout() {
     setBusy(true);
     setFailure('');
@@ -49,7 +67,7 @@ export function SettingsDialog({ who, keyMode, loggedIn, onLoggedIn, onLoggedOut
   }
 
   return (
-    <dialog ref={ref} onClose={onClose} onCancel={ev => { if (busy) ev.preventDefault(); }}>
+    <dialog ref={ref} onClose={onClose} onCancel={ev => { if (busy || installing) ev.preventDefault(); }}>
       <form method="dialog" className="settings">
         <h2>설정</h2>
 
@@ -76,6 +94,24 @@ export function SettingsDialog({ who, keyMode, loggedIn, onLoggedIn, onLoggedOut
                   ))}
                 </div>
               </section>
+            ) : tab === 'about' ? (
+              <section>
+                <h3>버전</h3>
+                {version && <p className="muted">현재 버전 {version}</p>}
+                <div className="update-row">
+                  {upd.phase === 'found' || installing ? (
+                    <button className="btn primary" type="button" onClick={installUpdate} disabled={installing}>
+                      {installing ? <><span className="spinner" aria-hidden />받는 중… {upd.percent}%</> : '지금 업데이트'}
+                    </button>
+                  ) : (
+                    <button className="btn" type="button" onClick={checkUpdate} disabled={upd.phase === 'checking'}>
+                      {upd.phase === 'checking' ? <><span className="spinner" aria-hidden />확인 중…</> : '업데이트 확인'}
+                    </button>
+                  )}
+                  <span role="status">{upd.note}</span>
+                </div>
+                {(upd.phase === 'found' || installing) && <p className="muted">업데이트하면 앱이 다시 시작됩니다.</p>}
+              </section>
             ) : (
               <section>
                 <h3>계정</h3>
@@ -85,12 +121,12 @@ export function SettingsDialog({ who, keyMode, loggedIn, onLoggedIn, onLoggedOut
                   <div className="confirm">
                     <p>{keyMode ? '로그아웃할까요? 이 PC에 저장된 액세스 키가 지워집니다.' : '로그아웃할까요? 다시 쓰려면 브라우저에서 로그인을 승인해야 합니다.'}</p>
                     <button className="btn" type="button" onClick={() => setConfirming(false)} disabled={busy}>취소</button>
-                    <button className="btn danger solid" type="button" onClick={logout} disabled={busy}>{busy ? '로그아웃 중…' : '로그아웃'}</button>
+                    <button className="btn danger solid" type="button" onClick={logout} disabled={busy || installing}>{busy ? '로그아웃 중…' : '로그아웃'}</button>
                   </div>
                 ) : (
                   <div className="account">
                     <span className="muted">{who}</span>
-                    <button className="btn danger" type="button" onClick={() => setConfirming(true)}>로그아웃</button>
+                    <button className="btn danger" type="button" onClick={() => setConfirming(true)} disabled={installing}>로그아웃</button>
                   </div>
                 )}
                 <div className="err" role="status">{failure}</div>
@@ -100,8 +136,7 @@ export function SettingsDialog({ who, keyMode, loggedIn, onLoggedIn, onLoggedOut
         </div>
 
         <div className="dlg-foot">
-          {version && <span className="muted" style={{ marginRight: 'auto', alignSelf: 'center' }}>버전 {version}</span>}
-          <button className="btn" value="close" disabled={busy}>닫기</button>
+          <button className="btn" value="close" disabled={busy || installing}>닫기</button>
         </div>
       </form>
     </dialog>

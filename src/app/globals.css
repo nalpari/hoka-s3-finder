@@ -332,6 +332,12 @@ form.busy .progress i { width: 40%; animation: indeterminate 1.1s ease-in-out in
 .tabs button[aria-selected="true"] { background: var(--active); color: var(--text); font-weight: 500; }
 .tabs button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .settings .panel { min-width: 0; overflow: auto; }
+.settings section > p { margin: 0; }
+.update-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.update-row .btn { margin-left: 0; display: inline-flex; align-items: center; gap: 6px; }
+.spinner { width: 12px; height: 12px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: spin .8s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .spinner { animation: none; } }
 
 /* 로그인(배너·설정 계정 탭 공용): SSO / 액세스 키 */
 .login { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 10px; }

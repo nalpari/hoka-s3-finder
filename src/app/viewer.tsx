@@ -8,11 +8,13 @@ import { useModal } from './entry-dialogs';
 const line = { fill: 'none', stroke: 'currentColor', strokeWidth: 2, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true } as const;
 
 // 미리보기를 화면 가득. ←/→ 로 지금 목록의 이미지(keys) 사이를 오가고, 넘길 때마다 onMove로 목록 선택도 맞춘다.
-export function ImageViewer({ bucket, keys, start, onMove, onClose }: {
+export function ImageViewer({ bucket, keys: list, start, onMove, onClose }: {
   bucket: Bucket; keys: string[]; start: string; onMove(key: string): void; onClose(): void;
 }) {
   const ref = useModal();
-  const [index, setIndex] = useState(Math.max(0, keys.indexOf(start)));
+  // 검색으로 목록이 바뀌어 고른 이미지가 목록에 없으면 그 한 장만 보여 준다.
+  const [keys] = useState(() => list.includes(start) ? list : [start]);
+  const [index, setIndex] = useState(() => keys.indexOf(start));
   const [shot, setShot] = useState<{ key: string; url?: string; error?: string } | null>(null);
   const key = keys[index];
   const name = key.slice(key.lastIndexOf('/') + 1);
