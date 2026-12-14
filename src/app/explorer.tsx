@@ -360,7 +360,7 @@ export default function Explorer() {
           }} />
       )}
       {dialog?.kind === 'delete-many' && (
-        <DeleteManyDialog bucket={bucket} entries={dialog.entries} onClose={() => setDialog(null)}
+        <DeleteManyDialog bucket={bucket} entries={dialog.entries} onClose={() => setDialog(null)} onFailed={refresh}
           onDone={removed => {
             setDialog(null);
             showToast(`삭제했습니다: 객체 ${removed}개`);

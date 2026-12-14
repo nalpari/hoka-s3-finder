@@ -1,6 +1,7 @@
 use std::collections::HashSet;
 
 use async_trait::async_trait;
+use futures_util::{stream, StreamExt, TryStreamExt};
 use serde::Serialize;
 
 use crate::config::Bucket;
@@ -133,18 +134,25 @@ pub async fn delete_entries(store: &dyn Store, bucket: &Bucket, keys: &[String])
   if keys.is_empty() {
     return op("지울 항목을 고르세요".into());
   }
+  let (folders, files): (Vec<&String>, Vec<&String>) = keys.iter().partition(|k| is_folder(k));
   let mut all: Vec<String> = Vec::new();
-  for key in keys {
-    if is_folder(key) {
-      all.extend(folder_items(store, bucket, key).await?.into_iter().map(|i| i.key));
-    } else if store.exists(&bucket.name, key).await? {
-      all.push(key.clone());
-    } else {
-      return op(format!("없는 key입니다: {key}"));
-    }
+  for key in folders {
+    all.extend(folder_items(store, bucket, key).await?.into_iter().map(|i| i.key));
   }
+  // 파일 1,000개를 하나씩 확인하면 수십 초가 걸려 동시에 보낸다.
+  // 스트림 안 클로저로 만들면 Send 수명 추론이 실패해 먼저 모아 둔다. 실제 요청은 buffered가 16개씩 보낸다.
+  let checks: Vec<_> = files.iter().map(|k| store.exists(&bucket.name, k)).collect();
+  let found: Vec<bool> = stream::iter(checks).buffered(16).try_collect().await?;
+  if let Some((key, _)) = files.iter().zip(&found).find(|(_, ok)| !**ok) {
+    return op(format!("없는 key입니다: {key}"));
+  }
+  all.extend(files.into_iter().cloned());
   all.sort();
   all.dedup();
+  // 요청 한 번(DeleteObjects 1,000개)으로 끝내야 중간에 일부만 지워진 채 멈추지 않는다.
+  if all.len() > MAX_FOLDER_OBJECTS {
+    return op(format!("한 번에 지울 수 있는 객체는 1,000개까지입니다 ({}개). 나눠서 지우세요", all.len()));
+  }
   store.remove(&bucket.name, &all).await?;
   Ok(all.len())
 }
@@ -355,6 +363,17 @@ mod tests {
     assert!(is_op(delete_entries(&s, &contents(), &keys).await));
     assert_eq!(s.keys(), ["a/1", "b"]);
     assert!(!s.calls().iter().any(|c| c.starts_with("remove")), "{:?}", s.calls());
+  }
+  #[tokio::test]
+  async fn delete_entries_rejects_over_1000_objects_in_total() {
+    let mut keys: Vec<String> = (0..600).map(|i| format!("a/{i}")).collect();
+    keys.extend((0..401).map(|i| format!("f{i}")));
+    let all: Vec<&str> = keys.iter().map(String::as_str).collect();
+    let s = fake(&all);
+    let picked: Vec<String> = std::iter::once("a/".to_string()).chain(keys[600..].iter().cloned()).collect();
+    assert!(is_op(delete_entries(&s, &contents(), &picked).await));
+    assert!(!s.calls().iter().any(|c| c.starts_with("remove")));
+    assert_eq!(delete_entries(&s, &contents(), &picked[..401]).await.unwrap(), 1000);
   }
   #[tokio::test]
   async fn delete_entries_rejects_empty_and_readonly() {

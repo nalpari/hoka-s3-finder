@@ -14,6 +14,7 @@ export function useModal() {
   return ref;
 }
 
+// [취소]는 type="button"이어야 한다. 제출 버튼이면 입력란에서 Enter가 첫 버튼인 [취소]를 눌러 창이 닫힌다.
 const submitter = (ev: FormEvent<HTMLFormElement>) =>
   ((ev.nativeEvent as SubmitEvent).submitter as HTMLButtonElement | null)?.value;
 
@@ -86,7 +87,7 @@ export function RenameDialog({ bucket, items, entry, onDone, onClose }: {
         </ul>
         <div className="progress"><i /></div>
         <div className="dlg-foot">
-          <button className="btn" value="cancel" formNoValidate disabled={busy}>취소</button>
+          <button className="btn" type="button" onClick={() => ref.current?.close()} disabled={busy}>취소</button>
           <button className="btn primary" value="ok" disabled={unchanged || problem !== '' || busy}>{busy ? '옮기는 중…' : '이름 바꾸기'}</button>
         </div>
       </form>
@@ -126,7 +127,7 @@ export function DeleteDialog({ bucket, entry, onDone, onClose }: {
         <div className="err" role="status">{failure}</div>
         <div className="progress"><i /></div>
         <div className="dlg-foot">
-          <button className="btn" value="cancel" formNoValidate disabled={busy}>취소</button>
+          <button className="btn" type="button" onClick={() => ref.current?.close()} disabled={busy}>취소</button>
           <button className="btn danger solid" value="ok" disabled={typed !== entry.key || busy}>
             {busy ? '지우는 중…' : entry.kind === 'folder' ? `${count}개 영구 삭제` : '영구 삭제'}
           </button>
@@ -137,8 +138,8 @@ export function DeleteDialog({ bucket, entry, onDone, onClose }: {
 }
 
 // 체크박스로 고른 여러 항목을 지운다. 경로 대신 '삭제'를 입력해 확인한다.
-export function DeleteManyDialog({ bucket, entries, onDone, onClose }: {
-  bucket: Bucket; entries: Entry[]; onDone(removed: number): void; onClose(): void;
+export function DeleteManyDialog({ bucket, entries, onDone, onFailed, onClose }: {
+  bucket: Bucket; entries: Entry[]; onDone(removed: number): void; onFailed(): void; onClose(): void;
 }) {
   const ref = useModal();
   const [typed, setTyped] = useState('');
@@ -155,13 +156,14 @@ export function DeleteManyDialog({ bucket, entries, onDone, onClose }: {
     if (r.ok) return onDone(r.data);
     setFailure(r.message);
     setBusy(false);
+    onFailed(); // 일부 key만 거부돼도 나머지는 지워졌을 수 있어 목록을 다시 읽는다.
   }
 
   return (
     <dialog ref={ref} onClose={onClose} onCancel={holdWhile(busy)}>
       <form method="dialog" className={busy ? 'busy' : undefined} onSubmit={submit}>
         <h2>{entries.length}개 항목 삭제: 객체 {objects}개</h2>
-        <p>이 버킷은 버전 관리가 꺼져 있어 지우면 되돌릴 수 없습니다. 이 key 를 저장해 둔 화면(FO·BO)에서는 이미지가 깨집니다. 하나라도 지울 수 없으면 아무것도 지우지 않습니다.</p>
+        <p>이 버킷은 버전 관리가 꺼져 있어 지우면 되돌릴 수 없습니다. 이 key 를 저장해 둔 화면(FO·BO)에서는 이미지가 깨집니다. 지우기 전에 모두 검사해 없는 항목이 있으면 아무것도 지우지 않습니다.</p>
         <ul className="moves">
           {entries.slice(0, 5).map(e => <li key={e.key}>{e.key}{e.kind === 'folder' && <span className="from">객체 {e.count}개</span>}</li>)}
           {entries.length > 5 && <li className="more">외 {entries.length - 5}개</li>}
@@ -172,7 +174,7 @@ export function DeleteManyDialog({ bucket, entries, onDone, onClose }: {
         <div className="err" role="status">{failure}</div>
         <div className="progress"><i /></div>
         <div className="dlg-foot">
-          <button className="btn" value="cancel" formNoValidate disabled={busy}>취소</button>
+          <button className="btn" type="button" onClick={() => ref.current?.close()} disabled={busy}>취소</button>
           <button className="btn danger solid" value="ok" disabled={typed.trim() !== '삭제' || busy}>
             {busy ? '지우는 중…' : `${objects}개 영구 삭제`}
           </button>

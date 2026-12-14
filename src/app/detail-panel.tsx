@@ -152,9 +152,12 @@ export function SelectionPanel({ entries, writable, onClear, onExport, onCopyUrl
       {writable && tooBig.length > 0 && (
         <p className="note"><strong>{tooBig.map(e => e.name).join(', ')}</strong> 폴더는 객체가 1,000개를 넘어 한 번에 지울 수 없습니다. 빼고 고르거나 하위 폴더로 나눠서 지우세요.</p>
       )}
+      {writable && tooBig.length === 0 && objects > MAX_FOLDER_OBJECTS && (
+        <p className="note">고른 객체가 모두 <strong>{objects.toLocaleString()}개</strong>라 한 번에 지울 수 있는 1,000개를 넘습니다. 나눠서 지우세요.</p>
+      )}
       <div className="danger-zone">
         <button className="btn" type="button" onClick={onClear}>선택 해제</button>
-        {writable && <button className="btn danger" type="button" onClick={onDelete} disabled={tooBig.length > 0}>삭제</button>}
+        {writable && <button className="btn danger" type="button" onClick={onDelete} disabled={objects > MAX_FOLDER_OBJECTS}>삭제</button>}
       </div>
     </>
   );

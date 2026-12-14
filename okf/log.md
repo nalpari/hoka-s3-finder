@@ -1,5 +1,9 @@
 # Directory Update Log
 
+## 2026-12-14
+
+- **hoka-s3-finder (여러 개 삭제 리뷰 반영, DEV-31)**: [hoka-s3-finder](/projects/hoka-s3-finder.md) 여러 개 삭제 항목에 합계 1,000개 제한과 그 이유, 실패 시 목록 다시 읽기를 적었다.
+
 ## 2026-12-11
 
 - **hoka-s3-finder (선택 항목 엑셀 저장 반영, DEV-32)**: [hoka-s3-finder](/projects/hoka-s3-finder.md)에 체크한 항목을 CSV(엑셀)로 저장하는 기능과 공개 URL 여러 개 복사, 읽기 전용 버킷의 체크박스, 명령 12개를 적었다.
