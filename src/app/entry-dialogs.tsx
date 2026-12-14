@@ -139,24 +139,20 @@ export function DeleteDialog({ bucket, entry, onDone, onClose }: {
 
 // 체크박스로 고른 여러 항목을 지운다. 경로 대신 '삭제'를 입력해 확인한다.
 export function DeleteManyDialog({ bucket, entries, onDone, onFailed, onClose }: {
-  bucket: Bucket; entries: Entry[]; onDone(removed: number): void; onFailed(): void; onClose(): void;
+  bucket: Bucket; entries: Entry[]; onDone(removed: number): void; onFailed(message: string): void; onClose(): void;
 }) {
   const ref = useModal();
   const [typed, setTyped] = useState('');
   const [busy, setBusy] = useState(false);
-  const [failure, setFailure] = useState('');
   const objects = entries.reduce((n, e) => n + (e.kind === 'folder' ? e.count : 1), 0);
 
   async function submit(ev: FormEvent<HTMLFormElement>) {
     if (submitter(ev) !== 'ok') return;
     ev.preventDefault();
     setBusy(true);
-    setFailure('');
     const r = await deleteManyAction(bucket.name, entries.map(e => e.key));
-    if (r.ok) return onDone(r.data);
-    setFailure(r.message);
-    setBusy(false);
-    onFailed(); // 일부 key만 거부돼도 나머지는 지워졌을 수 있어 목록을 다시 읽는다.
+    if (r.ok) onDone(r.data);
+    else onFailed(r.message);
   }
 
   return (
@@ -171,7 +167,6 @@ export function DeleteManyDialog({ bucket, entries, onDone, onFailed, onClose }:
         <label className="field">확인하려면 ‘삭제’를 입력하세요
           <input spellCheck={false} autoComplete="off" autoFocus value={typed} disabled={busy} onChange={ev => setTyped(ev.target.value)} />
         </label>
-        <div className="err" role="status">{failure}</div>
         <div className="progress"><i /></div>
         <div className="dlg-foot">
           <button className="btn" type="button" onClick={() => ref.current?.close()} disabled={busy}>취소</button>

@@ -141,8 +141,9 @@ export default function Explorer() {
   const entries = view === 'ok' ? sortEntries(query ? searchEntries(items, query) : folderEntries(items, prefix), sort.by, sort.dir) : [];
   const selectedEntry = view === 'ok' && selected ? folderEntries(items, parentOf(selected)).find(e => e.key === selected) ?? null : null;
 
-  // 폴더·버킷·검색어를 바꾸거나 새로고침하면 선택이 풀린다.
+  // 폴더·버킷·검색어를 바꾸거나 새로고침하면 선택을 비운다. 숨기기만 하면 같은 화면으로 돌아왔을 때 예전 선택이 되살아난다.
   const checkView = `${bucket.name}\n${prefix}\n${query}\n${reload}`;
+  if (checks.view !== checkView) setChecks({ view: checkView, keys: new Set() });
   const checkedEntries = checks.view === checkView ? entries.filter(e => checks.keys.has(e.key)) : [];
   const setChecked = (keys: string[]) => setChecks({ view: checkView, keys: new Set(keys) });
   const toggleCheck = (key: string) => {
@@ -362,7 +363,13 @@ export default function Explorer() {
           }} />
       )}
       {dialog?.kind === 'delete-many' && (
-        <DeleteManyDialog bucket={bucket} entries={dialog.entries} onClose={() => setDialog(null)} onFailed={refresh}
+        <DeleteManyDialog bucket={bucket} entries={dialog.entries} onClose={() => setDialog(null)}
+          onFailed={message => {
+            // 일부가 지워졌을 수 있어 이 창의 항목으로 다시 시도하면 '없는 key'에 걸린다. 새 목록에서 다시 고르게 한다.
+            setDialog(null);
+            setError(message);
+            refresh();
+          }}
           onDone={removed => {
             setDialog(null);
             showToast(`삭제했습니다: 객체 ${removed}개`);

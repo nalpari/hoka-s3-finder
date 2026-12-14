@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
 
 use async_trait::async_trait;
 use futures_util::{stream, StreamExt, TryStreamExt};
@@ -135,9 +135,18 @@ pub async fn delete_entries(store: &dyn Store, bucket: &Bucket, keys: &[String])
     return op("지울 항목을 고르세요".into());
   }
   let (folders, files): (Vec<&String>, Vec<&String>) = keys.iter().partition(|k| is_folder(k));
-  let mut all: Vec<String> = Vec::new();
+  // 요청 한 번(DeleteObjects 1,000개)으로 끝내야 중간에 일부만 지워진 채 멈추지 않는다.
+  // 한도는 넘는 즉시 확인해 남은 폴더 조회·파일 확인 요청을 보내지 않는다.
+  let over = |n: usize| op(format!("한 번에 지울 수 있는 객체는 1,000개까지입니다 ({n}개 이상). 나눠서 지우세요"));
+  let mut all: BTreeSet<String> = files.iter().map(|k| k.to_string()).collect();
+  if all.len() > MAX_FOLDER_OBJECTS {
+    return over(all.len());
+  }
   for key in folders {
     all.extend(folder_items(store, bucket, key).await?.into_iter().map(|i| i.key));
+    if all.len() > MAX_FOLDER_OBJECTS {
+      return over(all.len());
+    }
   }
   // 파일 1,000개를 하나씩 확인하면 수십 초가 걸려 동시에 보낸다.
   // 스트림 안 클로저로 만들면 Send 수명 추론이 실패해 먼저 모아 둔다. 실제 요청은 buffered가 16개씩 보낸다.
@@ -146,13 +155,7 @@ pub async fn delete_entries(store: &dyn Store, bucket: &Bucket, keys: &[String])
   if let Some((key, _)) = files.iter().zip(&found).find(|(_, ok)| !**ok) {
     return op(format!("없는 key입니다: {key}"));
   }
-  all.extend(files.into_iter().cloned());
-  all.sort();
-  all.dedup();
-  // 요청 한 번(DeleteObjects 1,000개)으로 끝내야 중간에 일부만 지워진 채 멈추지 않는다.
-  if all.len() > MAX_FOLDER_OBJECTS {
-    return op(format!("한 번에 지울 수 있는 객체는 1,000개까지입니다 ({}개). 나눠서 지우세요", all.len()));
-  }
+  let all: Vec<String> = all.into_iter().collect();
   store.remove(&bucket.name, &all).await?;
   Ok(all.len())
 }
@@ -372,7 +375,8 @@ mod tests {
     let s = fake(&all);
     let picked: Vec<String> = std::iter::once("a/".to_string()).chain(keys[600..].iter().cloned()).collect();
     assert!(is_op(delete_entries(&s, &contents(), &picked).await));
-    assert!(!s.calls().iter().any(|c| c.starts_with("remove")));
+    // 한도를 넘으면 파일 존재 확인도 보내지 않는다.
+    assert!(!s.calls().iter().any(|c| c.starts_with("remove") || c.starts_with("exists")), "{:?}", s.calls());
     assert_eq!(delete_entries(&s, &contents(), &picked[..401]).await.unwrap(), 1000);
   }
   #[tokio::test]
