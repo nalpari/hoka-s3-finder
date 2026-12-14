@@ -37,4 +37,8 @@ export type KeyAccount = { tail: string; buckets: Bucket[] };
 export const keyAccountAction = () => call<KeyAccount | null>('key_account');
 export const saveCsvAction = (path: string, contents: string) => call<null>('save_csv', { path, contents });
 export const createFolderAction = (bucket: string, prefix: string, name: string) => call<string>('create_folder', { bucket, prefix, name });
+// 끌어다 놓은 파일마다 올라갈 key. 모두 검사를 통과해야 돌아온다.
+export type UploadPlan = { path: string; name: string; size: number; key: string };
+export const prepareUploadAction = (bucket: string, prefix: string, paths: string[]) => call<UploadPlan[]>('prepare_upload', { bucket, prefix, paths });
+export const uploadFileAction = (bucket: string, key: string, path: string) => call<null>('upload_file', { bucket, key, path });
 export const downloadAction = (bucket: string, key: string, path: string) => call<null>('download_object', { bucket, key, path });

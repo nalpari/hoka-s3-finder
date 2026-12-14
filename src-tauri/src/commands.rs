@@ -267,9 +267,57 @@ async fn new_folder(state: &AppState, bucket: &str, prefix: &str, name: &str) ->
   ops::create_folder(&store(state, c).await?, &b, prefix, name).await
 }
 
+// 끌어다 놓은 경로의 이름과 크기. 폴더는 올리지 않는다.
+async fn local_files(paths: &[String]) -> Result<Vec<(String, u64)>, AppError> {
+  let mut files = Vec::new();
+  for p in paths {
+    let meta = tokio::fs::metadata(p).await.map_err(|e| AppError::Op(format!("파일을 읽지 못했습니다: {p} ({e})")))?;
+    let name = Path::new(p).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    if !meta.is_file() {
+      return Err(AppError::Op(format!("폴더는 올릴 수 없습니다. 파일만 끌어다 놓으세요: {name}")));
+    }
+    files.push((name, meta.len()));
+  }
+  Ok(files)
+}
+
+async fn prepare(state: &AppState, bucket: &str, prefix: &str, paths: &[String]) -> Result<Value, AppError> {
+  let (b, c) = find_bucket(state, bucket)?;
+  ops::assert_writable(&b)?;
+  let files = local_files(paths).await?;
+  let keys = ops::plan_upload(&store(state, c).await?, &b, prefix, &files).await?;
+  let plan: Vec<Value> = paths
+    .iter()
+    .zip(files)
+    .zip(keys)
+    .map(|((path, (name, size)), key)| json!({ "path": path, "name": name, "size": size, "key": key }))
+    .collect();
+  Ok(json!(plan))
+}
+
+async fn upload(state: &AppState, bucket: &str, key: &str, path: &str) -> Result<(), AppError> {
+  let (b, c) = find_bucket(state, bucket)?;
+  ops::assert_writable(&b)?;
+  let files = local_files(&[path.to_string()]).await?;
+  if files[0].1 > ops::MAX_UPLOAD_BYTES {
+    return Err(AppError::Op(format!("100MB가 넘는 파일은 올릴 수 없습니다: {}", files[0].0)));
+  }
+  ops::upload_file(&store(state, c).await?, &b, key, Path::new(path)).await
+}
+
 #[tauri::command]
 pub async fn create_folder(state: tauri::State<'_, AppState>, bucket: String, prefix: String, name: String) -> Result<Value, ()> {
   Ok(respond(new_folder(&state, &bucket, &prefix, &name).await, &format!("새 폴더 {prefix}{name}")))
+}
+
+#[tauri::command]
+pub async fn prepare_upload(state: tauri::State<'_, AppState>, bucket: String, prefix: String, paths: Vec<String>) -> Result<Value, ()> {
+  Ok(respond(prepare(&state, &bucket, &prefix, &paths).await, &format!("올리기 확인 {}개", paths.len())))
+}
+
+#[tauri::command]
+pub async fn upload_file(state: tauri::State<'_, AppState>, bucket: String, key: String, path: String) -> Result<Value, ()> {
+  Ok(respond(upload(&state, &bucket, &key, &path).await, &format!("올리기 {key}")))
 }
 
 #[tauri::command]
@@ -543,6 +591,19 @@ mod tests {
     assert_eq!(op_msg(delete_many(&s, "nope", &["a".into()], &["a".into()]).await), "알 수 없는 버킷입니다: nope");
     let ro = "읽기 전용 버킷입니다: hoka-qd-interface-data";
     assert_eq!(op_msg(new_folder(&s, "hoka-qd-interface-data", "", "a").await), ro);
+    assert_eq!(op_msg(prepare(&s, "hoka-qd-interface-data", "", &["x".into()]).await), ro);
+    assert_eq!(op_msg(upload(&s, "hoka-qd-interface-data", "a", "x").await), ro);
+  }
+
+  #[tokio::test]
+  async fn local_files_refuses_folders() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("a.png");
+    std::fs::write(&file, b"123").unwrap();
+    let f = file.to_string_lossy().into_owned();
+    assert_eq!(local_files(std::slice::from_ref(&f)).await.unwrap(), [("a.png".to_string(), 3)]);
+    let d = dir.path().to_string_lossy().into_owned();
+    assert!(op_msg(local_files(&[f, d]).await).starts_with("폴더는 올릴 수 없습니다"));
   }
 
   #[tokio::test]

@@ -6,9 +6,10 @@ import type { Bucket } from '@/lib/buckets';
 import { fmtDate, fmtSize, folderEntries, parentOf, previewKind, searchEntries, sortEntries, type Entry, type S3Item, type SortKey } from '@/lib/view';
 import { save } from '@tauri-apps/plugin-dialog';
 import { checkedObjectKeys, exportRows, toCsv } from '@/lib/export';
-import { keyAccountAction, listItems, saveCsvAction, type KeyAccount } from './actions';
+import { keyAccountAction, listItems, prepareUploadAction, saveCsvAction, uploadFileAction, type KeyAccount } from './actions';
 import { DetailPanel, SelectionPanel } from './detail-panel';
 import { DeleteDialog, DeleteManyDialog, NewFolderDialog, RenameDialog } from './entry-dialogs';
+import { DropOverlay, UploadPanel, useFileDrop, type UploadRow } from './upload';
 import { LoginForm } from './login';
 import { SettingsDialog } from './settings-dialog';
 import { applyTheme, savedTheme, toggleTheme } from '@/lib/theme';
@@ -58,7 +59,10 @@ export default function Explorer() {
   const [dialog, setDialog] = useState<{ kind: 'rename' | 'delete'; entry: Entry } | { kind: 'delete-many'; entries: Entry[]; keys: string[] } | { kind: 'new-folder' } | null>(null);
   const [checks, setChecks] = useState<{ view: string; keys: ReadonlySet<string> }>({ view: '', keys: new Set() });
   const [settingsOpen, setSettingsOpen] = useState(false);
-  // 이번에 만든 폴더(버킷\nkey). 저장하지 않아 앱을 다시 켜면 사라진다.
+  const [dropHover, setDropHover] = useState<number | null>(null);
+  const [uploads, setUploads] = useState<UploadRow[] | null>(null);
+  const [uploading, setUploading] = useState(false);
+  // 이번에 올리거나 만든 것(버킷\nkey). 저장하지 않아 앱을 다시 켜면 사라진다.
   const [fresh, setFresh] = useState<ReadonlySet<string>>(new Set());
   const [toast, setToast] = useState({ text: '', show: false });
   const toastTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -177,6 +181,54 @@ export default function Explorer() {
 
   const isFresh = (key: string) => fresh.has(`${bucket.name}\n${key}`);
   const markFresh = (bucketName: string, keys: string[]) => setFresh(f => new Set([...f, ...keys.map(k => `${bucketName}\n${k}`)]));
+
+  // 끌어다 놓기: 창이 떠 있으면 무시하고, 올릴 수 없는 상황이면 막는 이유를 보여 준다.
+  const modalOpen = dialog !== null || settingsOpen;
+  const dropBlock = view === 'auth' ? '로그인한 뒤 올릴 수 있습니다'
+    : !bucket.writable ? '읽기 전용 버킷이라 올릴 수 없습니다'
+    : view === 'loading' ? '목록을 불러온 뒤 올릴 수 있습니다'
+    : query ? '검색 중에는 올릴 수 없습니다. 검색어를 지우세요'
+    : uploading ? '올리는 중입니다. 끝난 뒤 다시 놓아 주세요'
+    : null;
+  // 모두 검사한 뒤 하나씩 올린다. 하나가 실패해도 나머지는 계속 올리고 끝에 결과를 남긴다.
+  async function uploadFiles(paths: string[]) {
+    const target = bucket.name;
+    setUploading(true);
+    const plan = await prepareUploadAction(target, prefix, paths);
+    if (!plan.ok) {
+      setUploading(false);
+      setError(plan.message);
+      return;
+    }
+    let rows: UploadRow[] = plan.data.map(p => ({ name: p.name, key: p.key, state: 'wait' }));
+    const update = (i: number, row: Partial<UploadRow>) => setUploads(rows = rows.map((r, j) => (j === i ? { ...r, ...row } : r)));
+    setUploads(rows);
+    for (const [i, p] of plan.data.entries()) {
+      update(i, { state: 'up' });
+      const r = await uploadFileAction(target, p.key, p.path);
+      update(i, r.ok ? { state: 'done' } : { state: 'fail', message: r.message });
+    }
+    const done = rows.filter(r => r.state === 'done').map(r => r.key);
+    markFresh(target, done);
+    setUploading(false);
+    if (done.length === rows.length) {
+      setUploads(null);
+      showToast(`올렸습니다: 파일 ${done.length}개`);
+    }
+    if (done[0]) {
+      setSelected(done[0]);
+      setShowDetail(true);
+    }
+    refresh();
+  }
+  useFileDrop(
+    count => setDropHover(modalOpen ? null : count),
+    paths => {
+      if (modalOpen) return;
+      if (dropBlock) showToast(dropBlock);
+      else void uploadFiles(paths);
+    },
+  );
 
   const who = account
     ? `액세스 키 ····${account.tail} · ${bucket.region ?? CONFIG.region}`
@@ -406,6 +458,9 @@ export default function Explorer() {
             refresh();
           }} />
       )}
+      {dropHover !== null && <DropOverlay count={dropHover} dest={`${bucket.name}/${prefix}`} blocked={dropBlock} />}
+      {uploads && <UploadPanel rows={uploads} onClose={() => setUploads(null)} />}
+
       {settingsOpen && (
         <SettingsDialog who={who} keyMode={account !== null} loggedIn={view !== 'auth'}
           onClose={() => setSettingsOpen(false)} onLoggedIn={refresh}

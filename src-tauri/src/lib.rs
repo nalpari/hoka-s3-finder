@@ -36,6 +36,8 @@ pub fn run() {
       commands::download_object,
       commands::save_csv,
       commands::create_folder,
+      commands::prepare_upload,
+      commands::upload_file,
     ])
     .run(tauri::generate_context!())
     .expect("error while building tauri application");
