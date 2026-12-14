@@ -1,5 +1,6 @@
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -27,6 +28,7 @@ pub struct AppState {
   pub key_buckets: Mutex<Vec<(String, String)>>, // 키로 찾은 (버킷, 리전). 키 로그인과 key_account가 채운다
   pub dropped: Mutex<HashSet<PathBuf>>, // 이번 실행에서 사용자가 창에 끌어다 놓은 파일. 올리기는 이 경로만 읽는다 (lib.rs가 채운다)
   pub planned: Mutex<HashMap<String, (String, String)>>, // prepare_upload가 승인한 경로 → (버킷, key). upload_file은 이 짝만, 한 번씩 올린다
+  pub login_gen: AtomicU64, // 키 로그인·로그아웃마다 올린다. 그 전에 시작한 SSO 대기는 늦게 승인돼도 버린다
 }
 
 impl AppState {
@@ -55,6 +57,7 @@ impl AppState {
       key_buckets: Mutex::new(Vec::new()),
       dropped: Mutex::default(),
       planned: Mutex::default(),
+      login_gen: AtomicU64::new(0),
     }
   }
 }
@@ -127,7 +130,7 @@ async fn list_key_buckets(client: &aws_sdk_s3::Client) -> Result<Vec<(String, St
 
 // 같은 폴더의 임시 파일에 받은 뒤 성공하면 덮어쓴다. 실패해도 원래 있던 파일은 그대로 남는다.
 pub async fn write_stream_to(path: &Path, mut body: impl AsyncRead + Unpin) -> Result<(), AppError> {
-  let io = |e: std::io::Error| AppError::Op(format!("내려받기에 실패했습니다: {e}"));
+  let io = |e: std::io::Error| AppError::Op(format!("파일을 저장하지 못했습니다: {e}"));
   let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
   let nanos = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_nanos());
   let tmp = path.with_file_name(format!("{name}.{nanos}.part"));
@@ -198,8 +201,14 @@ async fn store(state: &AppState, c: Option<aws_sdk_s3::Client>) -> Result<S3Stor
 }
 
 pub async fn finish_login_inner(state: &AppState, path: &Path) -> Result<Value, AppError> {
+  let started = state.login_gen.load(Ordering::SeqCst);
   let p = state.pending.lock().unwrap().take().ok_or_else(|| AppError::Op("로그인을 다시 시작하세요".into()))?;
   sso::finish_login(state.sso.as_ref(), &p, path, |d| tokio::time::sleep(Duration::from_millis(d)), now_ms).await?;
+  // 기다리는 사이 키로 로그인했거나 로그아웃했으면 늦은 승인은 버린다. 아니면 방금 저장한 키를 지운다.
+  if state.login_gen.load(Ordering::SeqCst) != started {
+    sso::logout(state.sso.as_ref(), path).await?;
+    return Err(AppError::Op("다른 방법으로 로그인해 SSO 로그인을 취소했습니다".into()));
+  }
   state.roles.clear().await;
   forget_key(state)?;
   Ok(Value::Null)
@@ -226,6 +235,7 @@ pub async fn key_login_inner(state: &AppState, path: &Path, key: AccessKey, clie
     }
     r => r?,
   };
+  state.login_gen.fetch_add(1, Ordering::SeqCst);
   state.keys.save(&key)?;
   *state.key.lock().unwrap() = Some(key);
   *state.key_buckets.lock().unwrap() = buckets;
@@ -236,6 +246,7 @@ pub async fn key_login_inner(state: &AppState, path: &Path, key: AccessKey, clie
 }
 
 pub async fn logout_inner(state: &AppState, path: &Path) -> Result<Value, AppError> {
+  state.login_gen.fetch_add(1, Ordering::SeqCst);
   state.pending.lock().unwrap().take();
   sso::logout(state.sso.as_ref(), path).await?;
   state.roles.clear().await;
@@ -252,12 +263,6 @@ async fn rename(state: &AppState, bucket: &str, from: &str, to: &str) -> Result<
   let (b, c) = find_bucket(state, bucket)?;
   ops::assert_writable(&b)?;
   ops::rename_entry(&store(state, c).await?, &b, from, to).await
-}
-
-async fn delete(state: &AppState, bucket: &str, key: &str) -> Result<usize, AppError> {
-  let (b, c) = find_bucket(state, bucket)?;
-  ops::assert_writable(&b)?;
-  ops::delete_entry(&store(state, c).await?, &b, key).await
 }
 
 async fn delete_many(state: &AppState, bucket: &str, keys: &[String], expected: &[String]) -> Result<usize, AppError> {
@@ -356,11 +361,6 @@ pub async fn rename_entry(state: tauri::State<'_, AppState>, bucket: String, fro
 }
 
 #[tauri::command]
-pub async fn delete_entry(state: tauri::State<'_, AppState>, bucket: String, key: String) -> Result<Value, ()> {
-  Ok(respond(delete(&state, &bucket, &key).await, &format!("삭제 {key}")))
-}
-
-#[tauri::command]
 pub async fn delete_entries(state: tauri::State<'_, AppState>, bucket: String, keys: Vec<String>, expected: Vec<String>) -> Result<Value, ()> {
   Ok(respond(delete_many(&state, &bucket, &keys, &expected).await, &format!("삭제 {}개", keys.len())))
 }
@@ -424,11 +424,12 @@ pub async fn download_object(state: tauri::State<'_, AppState>, bucket: String, 
 }
 
 // 저장 대화상자에서 고른 경로에 엑셀용 CSV를 쓴다. 다른 종류의 파일을 덮어쓰지 않게 .csv만 받는다.
+// 내려받기처럼 임시 파일에 다 쓴 뒤 바꿔 넣어, 실패해도 원래 파일은 그대로 둔다.
 pub async fn save_csv_to(path: &Path, contents: &str) -> Result<(), AppError> {
   if !path.extension().is_some_and(|e| e.eq_ignore_ascii_case("csv")) {
     return Err(AppError::Op("CSV 파일로만 저장할 수 있습니다".into()));
   }
-  tokio::fs::write(path, contents).await.map_err(|e| AppError::Op(format!("저장하지 못했습니다: {e}")))
+  write_stream_to(path, contents.as_bytes()).await
 }
 
 #[tauri::command]
@@ -482,7 +483,7 @@ mod tests {
     let dir = tempfile::tempdir().unwrap();
     let p = dir.path().join("x.bin");
     match write_stream_to(&p, Failing(false)).await {
-      Err(AppError::Op(m)) => assert!(m.starts_with("내려받기에 실패했습니다: "), "{m}"),
+      Err(AppError::Op(m)) => assert!(m.starts_with("파일을 저장하지 못했습니다: "), "{m}"),
       other => panic!("{other:?}"),
     }
     assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
@@ -580,6 +581,7 @@ mod tests {
       key_buckets: Mutex::new(Vec::new()),
       dropped: Mutex::default(),
       planned: Mutex::default(),
+      login_gen: AtomicU64::new(0),
     }
   }
   fn op_msg<T: std::fmt::Debug>(r: Result<T, AppError>) -> String {
@@ -606,9 +608,7 @@ mod tests {
     let s = state(Arc::new(NoApi));
     assert_eq!(op_msg(list(&s, "nope").await), "알 수 없는 버킷입니다: nope");
     assert_eq!(op_msg(rename(&s, "nope", "a", "b").await), "알 수 없는 버킷입니다: nope");
-    assert_eq!(op_msg(delete(&s, "nope", "a").await), "알 수 없는 버킷입니다: nope");
     assert_eq!(op_msg(rename(&s, "hoka-qd-interface-data", "a", "b").await), "읽기 전용 버킷입니다: hoka-qd-interface-data");
-    assert_eq!(op_msg(delete(&s, "hoka-qd-interface-data", "a").await), "읽기 전용 버킷입니다: hoka-qd-interface-data");
     assert_eq!(op_msg(delete_many(&s, "hoka-qd-interface-data", &["a".into()], &["a".into()]).await), "읽기 전용 버킷입니다: hoka-qd-interface-data");
     assert_eq!(op_msg(delete_many(&s, "nope", &["a".into()], &["a".into()]).await), "알 수 없는 버킷입니다: nope");
     let ro = "읽기 전용 버킷입니다: hoka-qd-interface-data";
@@ -818,5 +818,35 @@ mod tests {
     key_login_inner(&s, &path, key(), &list_client(None)).await.unwrap();
     logout_inner(&s, &path).await.unwrap();
     assert!(s.keys.load().is_none() && s.key.lock().unwrap().is_none());
+  }
+
+  // 브라우저 승인을 기다리는 사이 키로 로그인하면, 늦게 온 SSO 승인이 그 키를 지우지 않는다.
+  struct GateApi(tokio::sync::Notify);
+  #[async_trait::async_trait]
+  impl SsoApi for GateApi {
+    async fn register_client(&self) -> Result<(String, String), AppError> { unreachable!() }
+    async fn start_device_authorization(&self, _: &str, _: &str, _: &str) -> Result<DeviceAuth, AppError> { unreachable!() }
+    async fn create_token(&self, _: &PendingLogin) -> Result<(String, i64), AppError> {
+      self.0.notified().await;
+      Ok(("t".into(), 28800))
+    }
+    async fn get_role_credentials(&self, _: &str, _: &str, _: &str) -> Result<RoleCredentials, AppError> { unreachable!() }
+    async fn logout(&self, _: &str) -> Result<(), AppError> { Ok(()) }
+  }
+
+  #[tokio::test]
+  async fn late_sso_approval_keeps_new_key() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("sso-token.json");
+    let api = Arc::new(GateApi(tokio::sync::Notify::new()));
+    let s = state(api.clone());
+    *s.pending.lock().unwrap() = Some(pending());
+    let (late, _) = tokio::join!(finish_login_inner(&s, &path), async {
+      key_login_inner(&s, &path, key(), &list_client(None)).await.unwrap();
+      api.0.notify_one();
+    });
+    assert_eq!(op_msg(late), "다른 방법으로 로그인해 SSO 로그인을 취소했습니다");
+    assert_eq!(s.keys.load().map(|k| k.id), Some("AKIAX1234".into()));
+    assert!(!path.exists());
   }
 }

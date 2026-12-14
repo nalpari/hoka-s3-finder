@@ -2,6 +2,8 @@
 
 ## 2026-12-14
 
+- **hoka-s3-finder (Codex 리뷰 반영)**: [hoka-s3-finder](/projects/hoka-s3-finder.md)에 단일 삭제도 확인한 목록에 고정하는 점, 늦은 SSO 승인이 키를 지우지 않는 점, CSV를 임시 파일로 쓰는 점을 적고 명령 수를 14개로 고쳤다.
+- **hoka-s3-finder (올리기 승인 방식 반영, DEV-29)**: [hoka-s3-finder](/projects/hoka-s3-finder.md) 올리기 항목을 머지된 방식에 맞췄다. 드롭 경로는 쌓아 두고, 파일 올리기는 올리기 확인이 승인한 경로·key 짝만 한 번씩 허용한다.
 - **hoka-s3-finder (PR #7 리뷰 반영, DEV-29)**: [hoka-s3-finder](/projects/hoka-s3-finder.md) 올리기 항목에 조건부 쓰기(`If-None-Match: *`), SVG 내려받기 처리, 드롭한 경로만 읽는 점을 적었다.
 - **hoka-s3-finder (이미지 크게 보기, DEV-30)**: [hoka-s3-finder](/projects/hoka-s3-finder.md) 내려받기 절에 미리보기를 눌러 크게 보고 ←/→로 넘기는 동작을 적고, 현재 상태·명령 수(15개)·파일 구조를 고쳤다.
 - **hoka-s3-finder (끌어다 놓아 올리기, DEV-29)**: [hoka-s3-finder](/projects/hoka-s3-finder.md) 안전장치에 올리기 제한(5개·100MB·폴더 거절), 덮어쓰기 없음, 일부 실패 처리, Content-Type, 막는 상황을 적었다.

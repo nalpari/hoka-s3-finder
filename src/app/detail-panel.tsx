@@ -26,8 +26,7 @@ export function DetailPanel({ bucket, entry, searching, onOpenFolder, onRename, 
   }
 
   const copy = (text: string, msg: string) => {
-    navigator.clipboard?.writeText(text).catch(() => {});
-    onToast(msg);
+    navigator.clipboard.writeText(text).then(() => onToast(msg), () => onToast('복사하지 못했습니다'));
   };
   const writeBlock = !bucket.writable
     ? <p className="note"><strong>읽기 전용 버킷</strong>입니다. 배치가 읽어 가는 연동 데이터라 이 도구에서는 이름 바꾸기와 삭제를 막아 두었습니다.</p>

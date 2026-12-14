@@ -26,7 +26,6 @@ async function call<T>(cmd: string, args?: Record<string, unknown>): Promise<Act
 export const listItems = (bucket: string) => call<S3Item[]>('list_items', { bucket });
 export const getPreview = (bucket: string, key: string) => call<Preview>('get_preview', { bucket, key });
 export const renameAction = (bucket: string, from: string, to: string) => call<number>('rename_entry', { bucket, from, to });
-export const deleteAction = (bucket: string, key: string) => call<number>('delete_entry', { bucket, key });
 export const deleteManyAction = (bucket: string, keys: string[], expected: string[]) => call<number>('delete_entries', { bucket, keys, expected });
 export const startLoginAction = () => call<{ userCode: string; verificationUriComplete: string }>('start_login');
 export const finishLoginAction = () => call<null>('finish_login');
