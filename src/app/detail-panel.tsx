@@ -126,3 +126,32 @@ function FileDetail({ bucket, entry, searching, back, writeBlock, copy, onToast 
     </>
   );
 }
+
+// 체크박스로 하나 이상 고르면 상세 대신 나온다.
+export function SelectionPanel({ entries, writable, onClear, onDelete, onBack }: {
+  entries: Entry[]; writable: boolean; onClear(): void; onDelete(): void; onBack(): void;
+}) {
+  const folders = entries.filter(e => e.kind === 'folder');
+  const objects = entries.reduce((n, e) => n + (e.kind === 'folder' ? e.count : 1), 0);
+  const tooBig = folders.filter(e => e.count > MAX_FOLDER_OBJECTS);
+  return (
+    <>
+      <button className="btn ghost back" type="button" onClick={onBack}>← 목록</button>
+      <div>
+        <h2>{entries.length}개 선택됨</h2>
+        <p className="kind">폴더 {folders.length}개 · 파일 {entries.length - folders.length}개 · 객체 {objects.toLocaleString()}개</p>
+      </div>
+      <ul className="moves">
+        {entries.slice(0, 8).map(e => <li key={e.key}>{e.key}</li>)}
+        {entries.length > 8 && <li className="more">외 {entries.length - 8}개</li>}
+      </ul>
+      {writable && tooBig.length > 0 && (
+        <p className="note"><strong>{tooBig.map(e => e.name).join(', ')}</strong> 폴더는 객체가 1,000개를 넘어 한 번에 지울 수 없습니다. 빼고 고르거나 하위 폴더로 나눠서 지우세요.</p>
+      )}
+      <div className="danger-zone">
+        <button className="btn" type="button" onClick={onClear}>선택 해제</button>
+        {writable && <button className="btn danger" type="button" onClick={onDelete} disabled={tooBig.length > 0}>삭제</button>}
+      </div>
+    </>
+  );
+}

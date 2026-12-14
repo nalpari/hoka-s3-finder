@@ -155,6 +155,11 @@ th button:hover { color: var(--text); }
 th[aria-sort] button { color: var(--text); font-weight: 500; }
 th svg { width: 12px; height: 12px; }
 col.c-size { width: 112px; } col.c-date { width: 176px; }
+/* 체크박스 칸: 칸 전체를 눌러도 체크된다 */
+col.c-check { width: 36px; }
+th.check, td.check { padding: 0 !important; }
+.check label { display: flex; align-items: center; justify-content: center; height: 100%; min-height: 32px; cursor: pointer; }
+.check input { margin: 0; width: 15px; height: 15px; accent-color: var(--accent); cursor: pointer; }
 tbody tr { cursor: pointer; }
 tbody td {
   height: var(--row); padding: 0 12px; border-top: 1px solid var(--rule);
@@ -265,6 +270,8 @@ form.busy .progress { display: block; }
   .split { grid-template-columns: 1fr; border-top: 0; }
   .list { padding: 0 0 var(--pad); overflow: visible; }
   thead { display: none; }
+  th.check, td.check, col.c-check { display: none; }
+  tbody td.check + td { grid-column: 1 / -1; padding-left: 0; }
   col.c-size, col.c-date { width: 0; }
   tbody tr { display: grid; grid-template-columns: 1fr auto; padding: 10px 16px; border-top: 1px solid var(--rule); }
   tbody td { display: block; height: auto; padding: 0; border: 0; background: none !important; box-shadow: none !important; }

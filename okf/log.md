@@ -2,6 +2,7 @@
 
 ## 2026-12-11
 
+- **hoka-s3-finder (여러 개 삭제 반영, DEV-31)**: [hoka-s3-finder](/projects/hoka-s3-finder.md) 안전장치에 체크박스 선택과 여러 개 삭제('삭제' 입력, 전부 검사 후 일괄 삭제, 선택 풀림 조건)를 적고, 명령 수를 11개로 고쳤다.
 - **hoka-s3-finder (설치 훅 리뷰 반영)**: [hoka-s3-finder](/projects/hoka-s3-finder.md) 설치 훅 설명에 남은 `.old` 파일은 다음 업데이트 때 지우는 점과 설치 실패 시 되돌리기를 적었다.
 - **hoka-s3-finder (McAfee 업데이트 막힘 우회 반영)**: [hoka-s3-finder](/projects/hoka-s3-finder.md) 자동 업데이트 항목에 McAfee가 `app.exe`를 쥐어 설치 전 검사가 멈추는 문제와, 업데이트 모드에서만 기존 exe를 옮기는 설치 훅을 적었다.
 - **hoka-s3-finder (PR #4 리뷰 반영)**: [hoka-s3-finder](/projects/hoka-s3-finder.md) 키 로그인 항목에 "IAM 권한에 따름" 표시, 늦게 온 버킷 목록 버리기, 목록 실패 시 예전 파일 비우기를 적었다.

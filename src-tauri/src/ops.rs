@@ -124,17 +124,29 @@ pub async fn rename_entry(store: &dyn Store, bucket: &Bucket, from: &str, to: &s
 }
 
 pub async fn delete_entry(store: &dyn Store, bucket: &Bucket, key: &str) -> Result<usize, AppError> {
+  delete_entries(store, bucket, &[key.to_string()]).await
+}
+
+// 고른 항목(파일·폴더)을 모두 먼저 검사해 하나라도 문제면 아무것도 지우지 않고, 통과하면 한 번에 지운다.
+pub async fn delete_entries(store: &dyn Store, bucket: &Bucket, keys: &[String]) -> Result<usize, AppError> {
   assert_writable(bucket)?;
-  if is_folder(key) {
-    let keys: Vec<String> = folder_items(store, bucket, key).await?.into_iter().map(|i| i.key).collect();
-    store.remove(&bucket.name, &keys).await?;
-    return Ok(keys.len());
+  if keys.is_empty() {
+    return op("지울 항목을 고르세요".into());
   }
-  if !store.exists(&bucket.name, key).await? {
-    return op(format!("없는 key입니다: {key}"));
+  let mut all: Vec<String> = Vec::new();
+  for key in keys {
+    if is_folder(key) {
+      all.extend(folder_items(store, bucket, key).await?.into_iter().map(|i| i.key));
+    } else if store.exists(&bucket.name, key).await? {
+      all.push(key.clone());
+    } else {
+      return op(format!("없는 key입니다: {key}"));
+    }
   }
-  store.remove(&bucket.name, &[key.to_string()]).await?;
-  Ok(1)
+  all.sort();
+  all.dedup();
+  store.remove(&bucket.name, &all).await?;
+  Ok(all.len())
 }
 
 #[cfg(test)]
@@ -328,6 +340,28 @@ mod tests {
       other => panic!("{other:?}"),
     }
     assert_eq!(s.keys(), ["a/2", "z/1", "z/2"]);
+  }
+  #[tokio::test]
+  async fn delete_entries_removes_files_and_folders_together() {
+    let s = fake(&["a/1", "a/2", "b", "c", "d"]);
+    let keys = ["a/".to_string(), "b".to_string(), "c".to_string()];
+    assert_eq!(delete_entries(&s, &contents(), &keys).await.unwrap(), 4);
+    assert_eq!(s.keys(), ["d"]);
+  }
+  #[tokio::test]
+  async fn delete_entries_checks_all_before_removing_any() {
+    let s = fake(&["a/1", "b"]);
+    let keys = ["a/".to_string(), "b".to_string(), "missing".to_string()];
+    assert!(is_op(delete_entries(&s, &contents(), &keys).await));
+    assert_eq!(s.keys(), ["a/1", "b"]);
+    assert!(!s.calls().iter().any(|c| c.starts_with("remove")), "{:?}", s.calls());
+  }
+  #[tokio::test]
+  async fn delete_entries_rejects_empty_and_readonly() {
+    let s = fake(&["a"]);
+    assert!(is_op(delete_entries(&s, &contents(), &[]).await));
+    assert!(is_op(delete_entries(&s, &readonly(), &["a".to_string()]).await));
+    assert!(s.calls().is_empty());
   }
   #[tokio::test]
   async fn folder_marker_objects_move_and_delete_and_count() {
