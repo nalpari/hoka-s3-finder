@@ -1,3 +1,4 @@
+import { isTauri } from '@tauri-apps/api/core';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 
 export type Theme = 'system' | 'light' | 'dark';
@@ -21,7 +22,8 @@ export function savedTheme(): Theme {
 export function applyTheme(t: Theme) {
   if (t === 'system') delete document.documentElement.dataset.theme;
   else document.documentElement.dataset.theme = t;
-  getCurrentWindow().setTheme(t === 'system' ? null : t).catch(() => {});
+  // getCurrentWindow는 브라우저에서 즉시 던져 .catch로 못 잡는다.
+  if (isTauri()) getCurrentWindow().setTheme(t === 'system' ? null : t).catch(() => {});
 }
 
 // 상단 바 해/달 버튼: 지금 보이는 테마의 반대로 바꿔 저장한다(시스템 설정에서 벗어남).

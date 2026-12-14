@@ -4,6 +4,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import type { Bucket } from '@/lib/buckets';
 import { save } from '@tauri-apps/plugin-dialog';
 import { fmtDate, fmtSize, MAX_FOLDER_OBJECTS, parentOf, previewKind, type Entry } from '@/lib/view';
+import { publicUrl } from '@/lib/export';
 import { downloadAction, getPreview, type Preview } from './actions';
 
 type Props = {
@@ -89,6 +90,7 @@ function FileDetail({ bucket, entry, searching, back, writeBlock, copy, onToast 
   }
 
   const kind = previewKind(entry.key);
+  const url = bucket.publicBaseUrl && publicUrl(bucket.publicBaseUrl, entry.key);
   const ext = entry.name.match(/\.([^.]+)$/)?.[1].toUpperCase();
   let box: ReactNode;
   if (failed) box = <div className="preview none">{failed}</div>;
@@ -112,8 +114,8 @@ function FileDetail({ bucket, entry, searching, back, writeBlock, copy, onToast 
       <div className="row-actions">
         <button className="btn primary wide" type="button" onClick={download} disabled={downloading}>{downloading ? '내려받는 중…' : '내려받기'}</button>
         <button className={bucket.publicBaseUrl ? 'btn' : 'btn wide'} type="button" onClick={() => copy(entry.key, 'key 를 복사했습니다')}>key 복사</button>
-        {bucket.publicBaseUrl && (
-          <button className="btn" type="button" onClick={() => copy(`${bucket.publicBaseUrl}/${entry.key}`, '공개 URL 을 복사했습니다')}>공개 URL 복사</button>
+        {url && (
+          <button className="btn" type="button" onClick={() => copy(url, '공개 URL 을 복사했습니다')}>공개 URL 복사</button>
         )}
       </div>
       {writeBlock}
@@ -123,6 +125,42 @@ function FileDetail({ bucket, entry, searching, back, writeBlock, copy, onToast 
         <dt>수정일</dt><dd className="num">{fmtDate(entry.lastModified)}</dd>
         <dt>key</dt><dd className="mono">{entry.key}</dd>
       </dl>
+    </>
+  );
+}
+
+// 체크박스로 하나 이상 고르면 상세 대신 나온다.
+export function SelectionPanel({ entries, writable, onClear, onExport, onCopyUrls, onDelete, onBack }: {
+  entries: Entry[]; writable: boolean; onClear(): void; onExport(): void; onCopyUrls?: () => void; onDelete(): void; onBack(): void;
+}) {
+  const folders = entries.filter(e => e.kind === 'folder');
+  const objects = entries.reduce((n, e) => n + (e.kind === 'folder' ? e.count : 1), 0);
+  const tooBig = folders.filter(e => e.count > MAX_FOLDER_OBJECTS);
+  return (
+    <>
+      <button className="btn ghost back" type="button" onClick={onBack}>← 목록</button>
+      <div>
+        <h2>{entries.length}개 선택됨</h2>
+        <p className="kind">폴더 {folders.length}개 · 파일 {entries.length - folders.length}개 · 객체 {objects.toLocaleString()}개</p>
+      </div>
+      <ul className="moves">
+        {entries.slice(0, 8).map(e => <li key={e.key}>{e.key}</li>)}
+        {entries.length > 8 && <li className="more">외 {entries.length - 8}개</li>}
+      </ul>
+      <div className="row-actions">
+        <button className="btn primary wide" type="button" onClick={onExport}>엑셀(CSV)로 저장</button>
+        {onCopyUrls && <button className="btn wide" type="button" onClick={onCopyUrls}>공개 URL 복사</button>}
+      </div>
+      {writable && tooBig.length > 0 && (
+        <p className="note"><strong>{tooBig.map(e => e.name).join(', ')}</strong> 폴더는 객체가 1,000개를 넘어 한 번에 지울 수 없습니다. 빼고 고르거나 하위 폴더로 나눠서 지우세요.</p>
+      )}
+      {writable && tooBig.length === 0 && objects > MAX_FOLDER_OBJECTS && (
+        <p className="note">고른 객체가 모두 <strong>{objects.toLocaleString()}개</strong>라 한 번에 지울 수 있는 1,000개를 넘습니다. 나눠서 지우세요.</p>
+      )}
+      <div className="danger-zone">
+        <button className="btn" type="button" onClick={onClear}>선택 해제</button>
+        {writable && <button className="btn danger" type="button" onClick={onDelete} disabled={objects > MAX_FOLDER_OBJECTS}>삭제</button>}
+      </div>
     </>
   );
 }

@@ -27,6 +27,7 @@ aws-sdk-ssooidc = "1"
 dirs = "6"
 tauri-plugin-updater = "2"
 keyring = { version = "3", features = ["windows-native", "apple-native"] }
+futures-util = "0.3" # 이미 aws-sdk가 쓰는 크레이트. 존재 확인을 동시에 보내는 데 쓴다
 
 
 [dev-dependencies]

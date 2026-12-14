@@ -4,9 +4,11 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { CONFIG } from '@/config';
 import type { Bucket } from '@/lib/buckets';
 import { fmtDate, fmtSize, folderEntries, parentOf, previewKind, searchEntries, sortEntries, type Entry, type S3Item, type SortKey } from '@/lib/view';
-import { keyAccountAction, listItems, type KeyAccount } from './actions';
-import { DetailPanel } from './detail-panel';
-import { DeleteDialog, RenameDialog } from './entry-dialogs';
+import { save } from '@tauri-apps/plugin-dialog';
+import { checkedObjectKeys, exportRows, toCsv } from '@/lib/export';
+import { keyAccountAction, listItems, saveCsvAction, type KeyAccount } from './actions';
+import { DetailPanel, SelectionPanel } from './detail-panel';
+import { DeleteDialog, DeleteManyDialog, RenameDialog } from './entry-dialogs';
 import { LoginForm } from './login';
 import { SettingsDialog } from './settings-dialog';
 import { applyTheme, savedTheme, toggleTheme } from '@/lib/theme';
@@ -52,7 +54,8 @@ export default function Explorer() {
   const [sort, setSort] = useState<Sort>({ by: 'name', dir: 'asc' });
   const [selected, setSelected] = useState<string | null>(null);
   const [showDetail, setShowDetail] = useState(false);
-  const [dialog, setDialog] = useState<{ kind: 'rename' | 'delete'; entry: Entry } | null>(null);
+  const [dialog, setDialog] = useState<{ kind: 'rename' | 'delete'; entry: Entry } | { kind: 'delete-many'; entries: Entry[]; keys: string[] } | null>(null);
+  const [checks, setChecks] = useState<{ view: string; keys: ReadonlySet<string> }>({ view: '', keys: new Set() });
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [toast, setToast] = useState({ text: '', show: false });
   const toastTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -138,6 +141,37 @@ export default function Explorer() {
   const entries = view === 'ok' ? sortEntries(query ? searchEntries(items, query) : folderEntries(items, prefix), sort.by, sort.dir) : [];
   const selectedEntry = view === 'ok' && selected ? folderEntries(items, parentOf(selected)).find(e => e.key === selected) ?? null : null;
 
+  // 폴더·버킷·검색어를 바꾸거나 새로고침하면 선택을 비운다. 숨기기만 하면 같은 화면으로 돌아왔을 때 예전 선택이 되살아난다.
+  const checkView = `${bucket.name}\n${prefix}\n${query}\n${reload}`;
+  if (checks.view !== checkView) setChecks({ view: checkView, keys: new Set() });
+  const checkedEntries = checks.view === checkView ? entries.filter(e => checks.keys.has(e.key)) : [];
+  const setChecked = (keys: string[]) => setChecks({ view: checkView, keys: new Set(keys) });
+  const toggleCheck = (key: string) => {
+    const keys = checkedEntries.map(e => e.key);
+    setChecked(keys.includes(key) ? keys.filter(k => k !== key) : [...keys, key]);
+  };
+  // 체크한 항목(폴더는 안의 파일까지)을 엑셀에서 바로 열리는 CSV로 저장한다.
+  async function exportChecked() {
+    const rows = exportRows(items, checkedEntries, bucket.publicBaseUrl);
+    if (rows.length === 0) return showToast('고른 항목에 파일이 없습니다');
+    try {
+      const path = await save({ defaultPath: `${bucket.name}-${fmtDate(new Date().toISOString()).slice(0, 10)}.csv`, filters: [{ name: 'CSV (엑셀)', extensions: ['csv'] }] });
+      if (!path) return;
+      const r = await saveCsvAction(path, toCsv(rows));
+      showToast(r.ok ? `엑셀(CSV)로 저장했습니다: 파일 ${rows.length}개` : r.message);
+    } catch (e) {
+      showToast(String(e));
+    }
+  }
+  // 붙여넣을 곳(메신저·엑셀)에서 한 줄에 하나씩 보이게 줄바꿈으로 잇는다.
+  function copyCheckedUrls() {
+    const urls = exportRows(items, checkedEntries, bucket.publicBaseUrl).map(r => r[5]);
+    if (urls.length === 0) return showToast('고른 항목에 파일이 없습니다');
+    navigator.clipboard.writeText(urls.join('\n'))
+      .then(() => showToast(`공개 URL ${urls.length}개를 복사했습니다`), e => showToast(String(e)));
+  }
+  const allChecked = entries.length > 0 && checkedEntries.length === entries.length;
+
   const who = account
     ? `액세스 키 ····${account.tail} · ${bucket.region ?? CONFIG.region}`
     : `${CONFIG.sso.accountId} · ${CONFIG.sso.roleName} · ${CONFIG.region}`;
@@ -174,6 +208,7 @@ export default function Explorer() {
     rows = <>
       {Array.from({ length: 9 }, (_, i) => (
         <tr key={i} className="skeleton" aria-hidden="true">
+          <td className="check" />
           <td><span style={{ width: `${40 + (i * 17) % 45}%` }} /></td>
           <td className="r"><span style={{ width: 56, marginLeft: 'auto' }} /></td>
           <td className="r"><span style={{ width: 120, marginLeft: 'auto' }} /></td>
@@ -182,11 +217,11 @@ export default function Explorer() {
       <tr className="sr"><td>목록을 불러오는 중</td></tr>
     </>;
   } else if (view === 'auth') {
-    rows = <tr className="empty-row"><td colSpan={3}><strong>로그인되어 있지 않아 표시할 파일이 없습니다</strong>위에서 로그인하면 파일 목록을 불러옵니다.</td></tr>;
+    rows = <tr className="empty-row"><td colSpan={4}><strong>로그인되어 있지 않아 표시할 파일이 없습니다</strong>위에서 로그인하면 파일 목록을 불러옵니다.</td></tr>;
   } else if (entries.length === 0) {
     rows = query
-      ? <tr className="empty-row"><td colSpan={3}><strong>‘{query}’ 가 들어간 key 가 없습니다</strong>대소문자는 구분하지 않습니다. 경로의 일부(예: main-display, 2026/11)로도 찾을 수 있습니다.</td></tr>
-      : <tr className="empty-row"><td colSpan={3}><strong>이 폴더는 비어 있습니다</strong>상위 폴더로 돌아가세요.</td></tr>;
+      ? <tr className="empty-row"><td colSpan={4}><strong>‘{query}’ 가 들어간 key 가 없습니다</strong>대소문자는 구분하지 않습니다. 경로의 일부(예: main-display, 2026/11)로도 찾을 수 있습니다.</td></tr>
+      : <tr className="empty-row"><td colSpan={4}><strong>이 폴더는 비어 있습니다</strong>상위 폴더로 돌아가세요.</td></tr>;
   } else {
     rows = entries.map(e => {
       const isFolder = e.kind === 'folder';
@@ -199,6 +234,13 @@ export default function Explorer() {
           onClick={() => openRow(e.key)}
           onDoubleClick={() => { if (isFolder) enter(e.key); }}
           onKeyDown={ev => { if (ev.key === 'Enter') openRow(e.key); }}>
+          {/* 체크는 행 열기(상세·폴더 들어가기)와 따로 동작한다. */}
+          <td className="check" onClick={ev => ev.stopPropagation()} onDoubleClick={ev => ev.stopPropagation()}>
+            <label>
+              <input type="checkbox" aria-label={`${e.name} 선택`} checked={checks.view === checkView && checks.keys.has(e.key)}
+                onChange={() => toggleCheck(e.key)} onKeyDown={ev => ev.stopPropagation()} />
+            </label>
+          </td>
           <td><div className="name">{isFolder ? ICON.folder : ICON[previewKind(e.key)]}<span title={e.key}>{label}</span></div></td>
           <td className="r">{fmtSize(e.size)}</td>
           <td className="r date">{fmtDate(e.lastModified)}</td>
@@ -258,19 +300,38 @@ export default function Explorer() {
             <p className="summary num">{summary}</p>
           </div>
           <div className="actions">
+            {/* 좁은 화면은 작업 패널이 목록에 가려 따로 연다(넓은 화면에서는 CSS가 숨긴다). */}
+            {checkedEntries.length > 0 && (
+              <button className="btn selection-open" type="button" onClick={() => setShowDetail(true)}>선택 {checkedEntries.length}개 작업</button>
+            )}
             <button className="btn" type="button" onClick={refresh}>{ICON.refresh}새로고침</button>
           </div>
         </div>
         <div className="split">
           <section className="list" aria-label="파일 목록">
             <table>
-              <colgroup><col /><col className="c-size" /><col className="c-date" /></colgroup>
-              <thead><tr>{head('name', '이름')}{head('size', '크기', true)}{head('lastModified', '수정일', true)}</tr></thead>
+              <colgroup><col className="c-check" /><col /><col className="c-size" /><col className="c-date" /></colgroup>
+              <thead><tr>
+                <th className="check">
+                  <label>
+                    <input type="checkbox" aria-label="모두 선택" disabled={entries.length === 0} checked={allChecked}
+                      ref={el => { if (el) el.indeterminate = checkedEntries.length > 0 && !allChecked; }}
+                      onChange={() => setChecked(allChecked ? [] : entries.map(e => e.key))} />
+                    <span>모두 선택</span>
+                  </label>
+                </th>
+                {head('name', '이름')}{head('size', '크기', true)}{head('lastModified', '수정일', true)}
+              </tr></thead>
               <tbody>{rows}</tbody>
             </table>
           </section>
           <aside className="detail" aria-label="선택한 항목">
-            {view === 'ok' && (
+            {view === 'ok' && checkedEntries.length > 0 && (
+              <SelectionPanel entries={checkedEntries} writable={bucket.writable === true} onClear={() => { setChecked([]); setShowDetail(false); }} onExport={exportChecked}
+                onCopyUrls={bucket.publicBaseUrl ? copyCheckedUrls : undefined}
+                onDelete={() => setDialog({ kind: 'delete-many', entries: checkedEntries, keys: [...checkedObjectKeys(items, checkedEntries)] })} onBack={() => setShowDetail(false)} />
+            )}
+            {view === 'ok' && checkedEntries.length === 0 && (
               <DetailPanel
                 bucket={bucket}
                 entry={selectedEntry}
@@ -298,6 +359,23 @@ export default function Explorer() {
       )}
       {dialog?.kind === 'delete' && (
         <DeleteDialog bucket={bucket} entry={dialog.entry} onClose={() => setDialog(null)}
+          onDone={removed => {
+            setDialog(null);
+            showToast(`삭제했습니다: 객체 ${removed}개`);
+            setSelected(null);
+            setShowDetail(false);
+            refresh();
+          }} />
+      )}
+      {dialog?.kind === 'delete-many' && (
+        <DeleteManyDialog bucket={bucket} entries={dialog.entries} expected={dialog.keys} onClose={() => setDialog(null)}
+          onFailed={message => {
+            // 일부가 지워졌을 수 있어 이 창의 항목으로 다시 시도하면 '없는 key'에 걸린다. 새 목록에서 다시 고르게 한다.
+            setDialog(null);
+            setError(message);
+            setShowDetail(false);
+            refresh();
+          }}
           onDone={removed => {
             setDialog(null);
             showToast(`삭제했습니다: 객체 ${removed}개`);

@@ -255,6 +255,12 @@ async fn delete(state: &AppState, bucket: &str, key: &str) -> Result<usize, AppE
   ops::delete_entry(&store(state, c).await?, &b, key).await
 }
 
+async fn delete_many(state: &AppState, bucket: &str, keys: &[String], expected: &[String]) -> Result<usize, AppError> {
+  let (b, c) = find_bucket(state, bucket)?;
+  ops::assert_writable(&b)?;
+  ops::delete_entries(&store(state, c).await?, &b, keys, Some(expected)).await
+}
+
 #[tauri::command]
 pub async fn list_items(state: tauri::State<'_, AppState>, bucket: String) -> Result<Value, ()> {
   Ok(respond(list(&state, &bucket).await, "목록"))
@@ -273,6 +279,11 @@ pub async fn rename_entry(state: tauri::State<'_, AppState>, bucket: String, fro
 #[tauri::command]
 pub async fn delete_entry(state: tauri::State<'_, AppState>, bucket: String, key: String) -> Result<Value, ()> {
   Ok(respond(delete(&state, &bucket, &key).await, &format!("삭제 {key}")))
+}
+
+#[tauri::command]
+pub async fn delete_entries(state: tauri::State<'_, AppState>, bucket: String, keys: Vec<String>, expected: Vec<String>) -> Result<Value, ()> {
+  Ok(respond(delete_many(&state, &bucket, &keys, &expected).await, &format!("삭제 {}개", keys.len())))
 }
 
 #[tauri::command]
@@ -331,6 +342,19 @@ pub async fn key_account(state: tauri::State<'_, AppState>) -> Result<Value, ()>
 #[tauri::command]
 pub async fn download_object(state: tauri::State<'_, AppState>, bucket: String, key: String, path: String) -> Result<Value, ()> {
   Ok(respond(download(&state, &bucket, &key, &path).await, &format!("내려받기 {key}")))
+}
+
+// 저장 대화상자에서 고른 경로에 엑셀용 CSV를 쓴다. 다른 종류의 파일을 덮어쓰지 않게 .csv만 받는다.
+pub async fn save_csv_to(path: &Path, contents: &str) -> Result<(), AppError> {
+  if !path.extension().is_some_and(|e| e.eq_ignore_ascii_case("csv")) {
+    return Err(AppError::Op("CSV 파일로만 저장할 수 있습니다".into()));
+  }
+  tokio::fs::write(path, contents).await.map_err(|e| AppError::Op(format!("저장하지 못했습니다: {e}")))
+}
+
+#[tauri::command]
+pub async fn save_csv(path: String, contents: String) -> Result<Value, ()> {
+  Ok(respond(save_csv_to(Path::new(&path), &contents).await, "엑셀 저장"))
 }
 
 #[cfg(test)]
@@ -393,6 +417,17 @@ mod tests {
     assert!(write_stream_to(&p, Failing(false)).await.is_err());
     assert_eq!(std::fs::read(&p).unwrap(), b"old");
     assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
+  }
+
+  #[tokio::test]
+  async fn save_csv_only_writes_csv() {
+    let dir = tempfile::tempdir().unwrap();
+    let csv = dir.path().join("a.CSV");
+    save_csv_to(&csv, "x,y").await.unwrap();
+    assert_eq!(std::fs::read_to_string(&csv).unwrap(), "x,y");
+    let exe = dir.path().join("a.exe");
+    assert_eq!(op_msg(save_csv_to(&exe, "x").await), "CSV 파일로만 저장할 수 있습니다");
+    assert!(!exe.exists());
   }
 
   #[tokio::test]
@@ -493,6 +528,8 @@ mod tests {
     assert_eq!(op_msg(delete(&s, "nope", "a").await), "알 수 없는 버킷입니다: nope");
     assert_eq!(op_msg(rename(&s, "hoka-qd-interface-data", "a", "b").await), "읽기 전용 버킷입니다: hoka-qd-interface-data");
     assert_eq!(op_msg(delete(&s, "hoka-qd-interface-data", "a").await), "읽기 전용 버킷입니다: hoka-qd-interface-data");
+    assert_eq!(op_msg(delete_many(&s, "hoka-qd-interface-data", &["a".into()], &["a".into()]).await), "읽기 전용 버킷입니다: hoka-qd-interface-data");
+    assert_eq!(op_msg(delete_many(&s, "nope", &["a".into()], &["a".into()]).await), "알 수 없는 버킷입니다: nope");
   }
 
   #[tokio::test]

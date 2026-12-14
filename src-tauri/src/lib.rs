@@ -27,12 +27,14 @@ pub fn run() {
       commands::get_preview,
       commands::rename_entry,
       commands::delete_entry,
+      commands::delete_entries,
       commands::start_login,
       commands::finish_login,
       commands::logout,
       commands::key_login,
       commands::key_account,
       commands::download_object,
+      commands::save_csv,
     ])
     .run(tauri::generate_context!())
     .expect("error while building tauri application");

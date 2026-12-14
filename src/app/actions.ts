@@ -1,4 +1,4 @@
-import { invoke } from '@tauri-apps/api/core';
+import { invoke, isTauri } from '@tauri-apps/api/core';
 import type { Bucket } from '@/lib/buckets';
 import type { S3Item } from '@/lib/view';
 
@@ -14,6 +14,8 @@ export type Preview = {
 
 // 명령은 실패도 값으로 돌려주지만, IPC 자체가 거부되면 같은 모양으로 바꿔 준다.
 async function call<T>(cmd: string, args?: Record<string, unknown>): Promise<ActionResult<T>> {
+  // 브라우저(pnpm dev 주소)로 열면 S3를 다루는 Rust 쪽이 없다.
+  if (!isTauri()) return { ok: false, message: '데스크톱 앱에서만 쓸 수 있습니다. 설치한 HOKA S3 Finder 앱으로 여세요.', auth: false };
   try {
     return await invoke<ActionResult<T>>(cmd, args);
   } catch (e) {
@@ -25,6 +27,7 @@ export const listItems = (bucket: string) => call<S3Item[]>('list_items', { buck
 export const getPreview = (bucket: string, key: string) => call<Preview>('get_preview', { bucket, key });
 export const renameAction = (bucket: string, from: string, to: string) => call<number>('rename_entry', { bucket, from, to });
 export const deleteAction = (bucket: string, key: string) => call<number>('delete_entry', { bucket, key });
+export const deleteManyAction = (bucket: string, keys: string[], expected: string[]) => call<number>('delete_entries', { bucket, keys, expected });
 export const startLoginAction = () => call<{ userCode: string; verificationUriComplete: string }>('start_login');
 export const finishLoginAction = () => call<null>('finish_login');
 export const logoutAction = () => call<null>('logout');
@@ -32,4 +35,5 @@ export const keyLoginAction = (accessKeyId: string, secretAccessKey: string) => 
 // SSO면 null, 액세스 키면 키 ID 끝 4자리와 그 키로 찾은 버킷
 export type KeyAccount = { tail: string; buckets: Bucket[] };
 export const keyAccountAction = () => call<KeyAccount | null>('key_account');
+export const saveCsvAction = (path: string, contents: string) => call<null>('save_csv', { path, contents });
 export const downloadAction = (bucket: string, key: string, path: string) => call<null>('download_object', { bucket, key, path });
