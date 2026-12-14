@@ -1,5 +1,7 @@
+use std::path::Path;
+
 use async_trait::async_trait;
-use aws_sdk_s3::primitives::DateTime;
+use aws_sdk_s3::primitives::{ByteStream, DateTime};
 use aws_sdk_s3::types::{Delete, ObjectIdentifier};
 use aws_sdk_s3::Client;
 
@@ -102,6 +104,16 @@ impl Store for S3Store {
       None => Ok(()),
       Some((_, code)) => Err(AppError::Remove { code: code.clone(), keys: failed.iter().map(|(k, _)| k.clone()).collect() }),
     }
+  }
+
+  async fn put(&self, bucket: &str, key: &str, file: Option<&Path>, content_type: &str) -> Result<(), AppError> {
+    // 파일은 디스크에서 흘려 보내 100MB도 메모리에 다 올리지 않는다.
+    let body = match file {
+      Some(p) => ByteStream::from_path(p).await.map_err(|e| AppError::Op(format!("파일을 읽지 못했습니다: {e}")))?,
+      None => ByteStream::from_static(b""),
+    };
+    self.client.put_object().bucket(bucket).key(key).content_type(content_type).body(body).send().await?;
+    Ok(())
   }
 }
 

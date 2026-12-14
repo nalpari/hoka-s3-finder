@@ -1,4 +1,5 @@
 use std::collections::{BTreeSet, HashSet};
+use std::path::Path;
 
 use async_trait::async_trait;
 use futures_util::{stream, StreamExt, TryStreamExt};
@@ -25,6 +26,8 @@ pub trait Store: Send + Sync {
   async fn copy(&self, bucket: &str, from: &str, to: &str) -> Result<(), AppError>;
   /// 하나라도 실패하면 AppError::Remove
   async fn remove(&self, bucket: &str, keys: &[String]) -> Result<(), AppError>;
+  /// file이 None이면 0바이트(폴더 표식)
+  async fn put(&self, bucket: &str, key: &str, file: Option<&Path>, content_type: &str) -> Result<(), AppError>;
 }
 
 fn op<T>(message: String) -> Result<T, AppError> {
@@ -172,6 +175,35 @@ pub async fn delete_entries(store: &dyn Store, bucket: &Bucket, keys: &[String],
   Ok(all.len())
 }
 
+fn check_prefix(prefix: &str) -> Result<(), AppError> {
+  if prefix.starts_with('/') || !(prefix.is_empty() || is_folder(prefix)) {
+    return op(format!("잘못된 폴더 경로입니다: {prefix}"));
+  }
+  Ok(())
+}
+
+// 폴더·파일 이름 한 조각. 경로를 바꿔 버리는 '/'와 '.'·'..'는 받지 않는다.
+fn check_name(name: &str) -> Result<(), AppError> {
+  if name.is_empty() || name.contains('/') || name == "." || name == ".." {
+    return op(format!("쓸 수 없는 이름입니다: '{name}' (비어 있거나 / 가 들어 있음)"));
+  }
+  Ok(())
+}
+
+// prefix 아래에 빈 폴더 표식(name/)을 만든다. 같은 이름의 폴더나 파일이 있으면 만들지 않는다.
+pub async fn create_folder(store: &dyn Store, bucket: &Bucket, prefix: &str, name: &str) -> Result<String, AppError> {
+  assert_writable(bucket)?;
+  check_prefix(prefix)?;
+  let name = name.trim();
+  check_name(name)?;
+  let key = format!("{prefix}{name}/");
+  if !store.list(&bucket.name, &key).await?.is_empty() || store.exists(&bucket.name, &key[..key.len() - 1]).await? {
+    return op(format!("이미 있는 이름입니다: {prefix}{name}"));
+  }
+  store.put(&bucket.name, &key, None, "application/x-directory").await?;
+  Ok(key)
+}
+
 #[cfg(test)]
 mod tests {
   use super::*;
@@ -253,6 +285,12 @@ mod tests {
         }
       }
       if failed.is_empty() { Ok(()) } else { Err(AppError::Remove { keys: failed, code: "AccessDenied".into() }) }
+    }
+    async fn put(&self, _b: &str, key: &str, file: Option<&Path>, content_type: &str) -> Result<(), AppError> {
+      self.log(format!("put {key} {content_type}"));
+      let size = file.map_or(0, |p| std::fs::metadata(p).unwrap().len() as i64);
+      self.items.lock().unwrap().insert(key.to_string(), S3Item { key: key.to_string(), size, last_modified: String::new() });
+      Ok(())
     }
   }
 
@@ -437,4 +475,19 @@ mod tests {
     assert_eq!(delete_entry(&s, &contents(), "z/").await.unwrap(), 2);
     assert!(s.keys().is_empty());
   }
+
+  #[tokio::test]
+  async fn create_folder_makes_marker_and_refuses_taken_or_bad_names() {
+    let s = fake(&["a/x/1", "a/f"]);
+    assert_eq!(create_folder(&s, &contents(), "a/", "  새 폴더 ").await.unwrap(), "a/새 폴더/");
+    assert!(s.keys().contains(&"a/새 폴더/".to_string()));
+    for name in ["x", "f", "", "b/c", ".."] {
+      assert!(is_op(create_folder(&s, &contents(), "a/", name).await), "{name}");
+    }
+    assert!(is_op(create_folder(&s, &contents(), "a", "y").await));
+    let r = fake(&[]);
+    assert!(is_op(create_folder(&r, &readonly(), "", "y").await));
+    assert!(r.calls().is_empty());
+  }
+
 }

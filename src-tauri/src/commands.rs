@@ -261,6 +261,17 @@ async fn delete_many(state: &AppState, bucket: &str, keys: &[String], expected: 
   ops::delete_entries(&store(state, c).await?, &b, keys, Some(expected)).await
 }
 
+async fn new_folder(state: &AppState, bucket: &str, prefix: &str, name: &str) -> Result<String, AppError> {
+  let (b, c) = find_bucket(state, bucket)?;
+  ops::assert_writable(&b)?;
+  ops::create_folder(&store(state, c).await?, &b, prefix, name).await
+}
+
+#[tauri::command]
+pub async fn create_folder(state: tauri::State<'_, AppState>, bucket: String, prefix: String, name: String) -> Result<Value, ()> {
+  Ok(respond(new_folder(&state, &bucket, &prefix, &name).await, &format!("새 폴더 {prefix}{name}")))
+}
+
 #[tauri::command]
 pub async fn list_items(state: tauri::State<'_, AppState>, bucket: String) -> Result<Value, ()> {
   Ok(respond(list(&state, &bucket).await, "목록"))
@@ -530,6 +541,8 @@ mod tests {
     assert_eq!(op_msg(delete(&s, "hoka-qd-interface-data", "a").await), "읽기 전용 버킷입니다: hoka-qd-interface-data");
     assert_eq!(op_msg(delete_many(&s, "hoka-qd-interface-data", &["a".into()], &["a".into()]).await), "읽기 전용 버킷입니다: hoka-qd-interface-data");
     assert_eq!(op_msg(delete_many(&s, "nope", &["a".into()], &["a".into()]).await), "알 수 없는 버킷입니다: nope");
+    let ro = "읽기 전용 버킷입니다: hoka-qd-interface-data";
+    assert_eq!(op_msg(new_folder(&s, "hoka-qd-interface-data", "", "a").await), ro);
   }
 
   #[tokio::test]

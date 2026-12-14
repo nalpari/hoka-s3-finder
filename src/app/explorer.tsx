@@ -8,7 +8,7 @@ import { save } from '@tauri-apps/plugin-dialog';
 import { checkedObjectKeys, exportRows, toCsv } from '@/lib/export';
 import { keyAccountAction, listItems, saveCsvAction, type KeyAccount } from './actions';
 import { DetailPanel, SelectionPanel } from './detail-panel';
-import { DeleteDialog, DeleteManyDialog, RenameDialog } from './entry-dialogs';
+import { DeleteDialog, DeleteManyDialog, NewFolderDialog, RenameDialog } from './entry-dialogs';
 import { LoginForm } from './login';
 import { SettingsDialog } from './settings-dialog';
 import { applyTheme, savedTheme, toggleTheme } from '@/lib/theme';
@@ -29,6 +29,7 @@ const ICON = {
   search: <svg viewBox="0 0 16 16" {...line}><circle cx="7" cy="7" r="5" /><path d="m11 11 3.5 3.5" /></svg>,
   refresh: <svg viewBox="0 0 16 16" {...line}><path d="M13.5 8a5.5 5.5 0 1 1-1.6-3.9M13.5 2v3.5H10" /></svg>,
   warning: <svg viewBox="0 0 16 16" {...line}><path d="M8 1.8 15 14H1z" /><path d="M8 6v3.5M8 11.6v.4" /></svg>,
+  newFolder: <svg viewBox="0 0 16 16" {...line}><path d="M1.75 4.25v8c0 .55.45 1 1 1h10.5c.55 0 1-.45 1-1v-6.5c0-.55-.45-1-1-1H8L6.5 3.25H2.75c-.55 0-1 .45-1 1z" /><path d="M8 7v4M6 9h4" /></svg>,
   // 톱니바퀴(lucide settings, ISC). 24 격자라 선 굵기를 키워 16px에서 다른 아이콘(1.5px)과 맞춘다.
   // 해·달(lucide sun·moon, ISC). 둘 다 그리고 CSS가 지금 테마에 맞는 쪽만 보인다.
   sun: <svg className="sun" viewBox="0 0 24 24" {...line} strokeWidth={2.25}><circle cx="12" cy="12" r="4" /><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" /></svg>,
@@ -54,9 +55,11 @@ export default function Explorer() {
   const [sort, setSort] = useState<Sort>({ by: 'name', dir: 'asc' });
   const [selected, setSelected] = useState<string | null>(null);
   const [showDetail, setShowDetail] = useState(false);
-  const [dialog, setDialog] = useState<{ kind: 'rename' | 'delete'; entry: Entry } | { kind: 'delete-many'; entries: Entry[]; keys: string[] } | null>(null);
+  const [dialog, setDialog] = useState<{ kind: 'rename' | 'delete'; entry: Entry } | { kind: 'delete-many'; entries: Entry[]; keys: string[] } | { kind: 'new-folder' } | null>(null);
   const [checks, setChecks] = useState<{ view: string; keys: ReadonlySet<string> }>({ view: '', keys: new Set() });
   const [settingsOpen, setSettingsOpen] = useState(false);
+  // 이번에 만든 폴더(버킷\nkey). 저장하지 않아 앱을 다시 켜면 사라진다.
+  const [fresh, setFresh] = useState<ReadonlySet<string>>(new Set());
   const [toast, setToast] = useState({ text: '', show: false });
   const toastTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const searchRef = useRef<HTMLInputElement>(null);
@@ -172,6 +175,9 @@ export default function Explorer() {
   }
   const allChecked = entries.length > 0 && checkedEntries.length === entries.length;
 
+  const isFresh = (key: string) => fresh.has(`${bucket.name}\n${key}`);
+  const markFresh = (bucketName: string, keys: string[]) => setFresh(f => new Set([...f, ...keys.map(k => `${bucketName}\n${k}`)]));
+
   const who = account
     ? `액세스 키 ····${account.tail} · ${bucket.region ?? CONFIG.region}`
     : `${CONFIG.sso.accountId} · ${CONFIG.sso.roleName} · ${CONFIG.region}`;
@@ -241,7 +247,7 @@ export default function Explorer() {
                 onChange={() => toggleCheck(e.key)} onKeyDown={ev => ev.stopPropagation()} />
             </label>
           </td>
-          <td><div className="name">{isFolder ? ICON.folder : ICON[previewKind(e.key)]}<span title={e.key}>{label}</span></div></td>
+          <td><div className="name">{isFolder ? ICON.folder : ICON[previewKind(e.key)]}<span title={e.key}>{label}</span>{isFresh(e.key) && <em className="new">NEW</em>}</div></td>
           <td className="r">{fmtSize(e.size)}</td>
           <td className="r date">{fmtDate(e.lastModified)}</td>
         </tr>
@@ -303,6 +309,10 @@ export default function Explorer() {
             {/* 좁은 화면은 작업 패널이 목록에 가려 따로 연다(넓은 화면에서는 CSS가 숨긴다). */}
             {checkedEntries.length > 0 && (
               <button className="btn selection-open" type="button" onClick={() => setShowDetail(true)}>선택 {checkedEntries.length}개 작업</button>
+            )}
+            {bucket.writable && (
+              <button className="btn" type="button" disabled={view !== 'ok' || query !== ''} title={query ? '검색 중에는 만들 수 없습니다' : undefined}
+                onClick={() => setDialog({ kind: 'new-folder' })}>{ICON.newFolder}새 폴더</button>
             )}
             <button className="btn" type="button" onClick={refresh}>{ICON.refresh}새로고침</button>
           </div>
@@ -385,6 +395,17 @@ export default function Explorer() {
           }} />
       )}
 
+      {dialog?.kind === 'new-folder' && (
+        <NewFolderDialog bucket={bucket} prefix={prefix} entries={entries} onClose={() => setDialog(null)}
+          onDone={key => {
+            setDialog(null);
+            showToast('폴더를 만들었습니다');
+            markFresh(bucket.name, [key]);
+            setSelected(key);
+            setShowDetail(true);
+            refresh();
+          }} />
+      )}
       {settingsOpen && (
         <SettingsDialog who={who} keyMode={account !== null} loggedIn={view !== 'auth'}
           onClose={() => setSettingsOpen(false)} onLoggedIn={refresh}

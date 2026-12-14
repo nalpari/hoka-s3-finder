@@ -36,4 +36,5 @@ export const keyLoginAction = (accessKeyId: string, secretAccessKey: string) => 
 export type KeyAccount = { tail: string; buckets: Bucket[] };
 export const keyAccountAction = () => call<KeyAccount | null>('key_account');
 export const saveCsvAction = (path: string, contents: string) => call<null>('save_csv', { path, contents });
+export const createFolderAction = (bucket: string, prefix: string, name: string) => call<string>('create_folder', { bucket, prefix, name });
 export const downloadAction = (bucket: string, key: string, path: string) => call<null>('download_object', { bucket, key, path });

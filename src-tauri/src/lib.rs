@@ -35,6 +35,7 @@ pub fn run() {
       commands::key_account,
       commands::download_object,
       commands::save_csv,
+      commands::create_folder,
     ])
     .run(tauri::generate_context!())
     .expect("error while building tauri application");
