@@ -1,5 +1,8 @@
 import { fmtDate, fmtSize, type Entry, type S3Item } from './view.ts';
 
+// key의 '#'·'?'·공백이 URL의 프래그먼트·쿼리로 읽히지 않게 경로 조각마다 인코딩한다('/'는 그대로).
+export const publicUrl = (base: string, key: string) => `${base}/${key.split('/').map(encodeURIComponent).join('/')}`;
+
 // 체크한 항목을 엑셀용 행([이름, 형식, 크기, 수정일, Key, 공개 URL])으로. 폴더는 안의 파일로 펼친다(표식 객체 제외).
 export function exportRows(items: S3Item[], entries: Entry[], publicBaseUrl?: string): string[][] {
   const files = new Set(entries.filter(e => e.kind === 'file').map(e => e.key));
@@ -16,7 +19,7 @@ export function exportRows(items: S3Item[], entries: Entry[], publicBaseUrl?: st
         fmtSize(i.size),
         fmtDate(i.lastModified),
         i.key,
-        publicBaseUrl ? `${publicBaseUrl}/${i.key}` : '',
+        publicBaseUrl ? publicUrl(publicBaseUrl, i.key) : '',
       ];
     });
 }

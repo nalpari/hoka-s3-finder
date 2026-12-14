@@ -28,7 +28,7 @@ b1af24569f947507429ff0db466ee78b983130e1 src-tauri/src/errors.rs
 fc800b6e9b750ae32f7cee664069bfe522ec25aa src-tauri/src/keys.rs
 e026f75a9227f5501453280643b5c3f1322ac171 src-tauri/src/lib.rs
 ad5fe8399171d9868f379145ab3cf0330fb7c1c8 src-tauri/src/main.rs
-20cdba0e7777490828038cdadff8bc503c466a45 src-tauri/src/ops.rs
+d58771e66ef0807e86d9637255a9776510b12975 src-tauri/src/ops.rs
 f32de46abc191b20f667c83145d884a58a541ad0 src-tauri/src/sso.rs
 efcac19bbbec5a2d6645bff1ad1ca72a7cf6025b src-tauri/src/store.rs
 f4fe9e8482e4a9869bd333ce51e5882792f9a212 src-tauri/src/update.rs
@@ -36,9 +36,9 @@ f4fe9e8482e4a9869bd333ce51e5882792f9a212 src-tauri/src/update.rs
 f7ac575d622c336f4b49666d3e7a7d7bd113f93c src-tauri/tests/opener_scope.rs
 52ce6f1552798d8af74e210c8272b218ac7d9482 src-tauri/windows/hooks.nsh
 df779961ddba272384b09cdcd9707d4cc3450c12 src/app/actions.ts
-f6c1d77d7249e1aa2b119fe0a869e39e985b8fa4 src/app/detail-panel.tsx
-57f478af569c4b1a643d615782850bb4e6cb47b3 src/app/entry-dialogs.tsx
-36fbfa614e0ec4ae596858cf28bc1d89837a75b0 src/app/explorer.tsx
+3b2c48fb3b819f27b519bc963338461ea7e8e269 src/app/detail-panel.tsx
+007e04095cbea0d9e655572bc9f67503d8d22bf8 src/app/entry-dialogs.tsx
+91c45deeb99a668591dc66e168775f315e57abb6 src/app/explorer.tsx
 af98450595e8b8efd9e505cddc5ed705b665a4d8 src/app/favicon.ico
 1ab57f1b5d765887aeb082b661e6f0113b982389 src/app/globals.css
 489e5eef9f12b87580c4e31be86bc9009268ab3d src/app/layout.tsx
@@ -47,8 +47,8 @@ af98450595e8b8efd9e505cddc5ed705b665a4d8 src/app/favicon.ico
 73ba4f2b92a366783abd85d9987c348e0668ea87 src/app/settings-dialog.tsx
 c20bc797637892d96e9fe38953d240f628187c96 src/config.ts
 eb84fcca1a44603129da3da4f1aae00f3c88df6e src/lib/buckets.ts
-010d30f1c7d9d5c7d4141576165226e5d091f933 src/lib/export.test.ts
-2093f76704a7cbf8676ac8a6ce83a25379952857 src/lib/export.ts
+fc8c3ddaf36ffba8c7d746ff1302c40cb64c3377 src/lib/export.test.ts
+65151a73c37f68a6119ec46a3c28f39665495970 src/lib/export.ts
 779925f97113ce20030e62726fb537fb36756a25 src/lib/theme.ts
 2b95372ee3b16b6269778b6f76523668cbb427d9 src/lib/view.test.ts
 43535b6e4a49954ad847f2ea3e207ec85496686a src/lib/view.ts

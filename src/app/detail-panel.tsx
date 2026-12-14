@@ -4,6 +4,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import type { Bucket } from '@/lib/buckets';
 import { save } from '@tauri-apps/plugin-dialog';
 import { fmtDate, fmtSize, MAX_FOLDER_OBJECTS, parentOf, previewKind, type Entry } from '@/lib/view';
+import { publicUrl } from '@/lib/export';
 import { downloadAction, getPreview, type Preview } from './actions';
 
 type Props = {
@@ -89,6 +90,7 @@ function FileDetail({ bucket, entry, searching, back, writeBlock, copy, onToast 
   }
 
   const kind = previewKind(entry.key);
+  const url = bucket.publicBaseUrl && publicUrl(bucket.publicBaseUrl, entry.key);
   const ext = entry.name.match(/\.([^.]+)$/)?.[1].toUpperCase();
   let box: ReactNode;
   if (failed) box = <div className="preview none">{failed}</div>;
@@ -112,8 +114,8 @@ function FileDetail({ bucket, entry, searching, back, writeBlock, copy, onToast 
       <div className="row-actions">
         <button className="btn primary wide" type="button" onClick={download} disabled={downloading}>{downloading ? '내려받는 중…' : '내려받기'}</button>
         <button className={bucket.publicBaseUrl ? 'btn' : 'btn wide'} type="button" onClick={() => copy(entry.key, 'key 를 복사했습니다')}>key 복사</button>
-        {bucket.publicBaseUrl && (
-          <button className="btn" type="button" onClick={() => copy(`${bucket.publicBaseUrl}/${entry.key}`, '공개 URL 을 복사했습니다')}>공개 URL 복사</button>
+        {url && (
+          <button className="btn" type="button" onClick={() => copy(url, '공개 URL 을 복사했습니다')}>공개 URL 복사</button>
         )}
       </div>
       {writeBlock}

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { exportRows, toCsv } from './export.ts';
+import { exportRows, publicUrl, toCsv } from './export.ts';
 import type { Entry } from './view.ts';
 
 const it = (key: string, size = 1) => ({ key, size, lastModified: '2026-12-01T00:00:00.000Z' });
@@ -14,6 +14,10 @@ test('폴더는 안의 파일로 펼치고 표식 객체는 빼며, 같은 key�
   assert.deepEqual(rows[0].slice(0, 3), ['a.PNG', 'png', '2.0 KB']);
   assert.equal(rows[1][1], '파일');
   assert.equal(rows[2][5], 'https://cdn.example/fo/b.txt');
+});
+
+test('공개 URL은 경로 조각마다 인코딩하고 / 는 그대로', () => {
+  assert.equal(publicUrl('https://cdn.example', 'bo/세일 #1?.png'), 'https://cdn.example/bo/%EC%84%B8%EC%9D%BC%20%231%3F.png');
 });
 
 test('공개 URL이 없는 버킷은 빈 칸', () => {
