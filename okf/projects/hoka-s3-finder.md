@@ -57,7 +57,7 @@ S3 버킷의 파일을 찾고, 미리 보고, 이름을 바꾸고, 지우는 탐
 
 # 현재 상태
 
-Tauri 앱(Next 정적 화면 + Rust 명령)의 기능(목록·검색·미리보기·이름 바꾸기·삭제·폴더 만들기·끌어다 놓아 올리기·내려받기·앱 안 로그인)은 구현돼 있다. HOKA SSO 시작 URL·리전도 `config.json`에 들어 있다[^config]. 남은 것은 본인 계정으로 실제 SSO 로그인·S3 작업 확인(쓰기는 `hoka-qd-contents/_s3-finder-smoke/` 안에서만)과, 맥 dmg 빌드·릴리즈 워크플로 실제 실행이다.
+Tauri 앱(Next 정적 화면 + Rust 명령)의 기능(목록·검색·미리보기·크게 보기·이름 바꾸기·삭제·폴더 만들기·끌어다 놓아 올리기·내려받기·앱 안 로그인)은 구현돼 있다. HOKA SSO 시작 URL·리전도 `config.json`에 들어 있다[^config]. 남은 것은 본인 계정으로 실제 SSO 로그인·S3 작업 확인(쓰기는 `hoka-qd-contents/_s3-finder-smoke/` 안에서만)과, 맥 dmg 빌드·릴리즈 워크플로 실제 실행이다.
 
 # 실행 전제
 
@@ -108,6 +108,8 @@ S3에는 폴더가 없다. 폴더 = `/`로 끝나는 key 접두어이고, 폴더
 
 "내려받기"는 앱 안 저장 대화상자에서 위치를 고르면 Rust가 S3 객체를 그 위치에 저장한다. 읽기 전용 버킷에서도 된다. 같은 폴더의 임시 파일(`<이름>.<숫자>.part`)에 받은 뒤 성공해야 고른 이름으로 바꾸므로, 실패해도 덮어쓰려던 기존 파일은 남는다. 받는 도중 앱을 강제로 끄면 `.part` 파일이 남을 수 있다[^commands].
 
+상세 패널의 이미지 미리보기를 누르면 화면 가득 크게 본다. ←/→(또는 양옆 버튼)로 지금 목록에 보이는 이미지 사이를 오가고 목록 선택도 같이 바뀌며, Esc나 바깥을 누르면 닫힌다[^viewer].
+
 미리보기 링크(이미지)는 5분짜리 미리 서명된 URL이고, 텍스트는 앞 100KB만 읽는다. 화면에 인라인 스타일이 있어 Tauri가 CSP의 `style-src`를 바꾸지 않게 해 두었다(`dangerousDisableAssetCspModification: ["style-src"]`, 스크립트 보호는 그대로)[^tauri-conf].
 
 # 파일 구조
@@ -123,7 +125,7 @@ S3에는 폴더가 없다. 폴더 = `/`로 끝나는 key 접두어이고, 폴더
 | `src-tauri/src/commands.rs` | 화면이 부르는 Tauri 명령 15개(목록·미리보기·이름 바꾸기·삭제·여러 개 삭제·CSV 저장·새 폴더·올리기 확인·파일 올리기·SSO 로그인 시작·완료·키 로그인·키 계정(끝자리·버킷 목록)·로그아웃·내려받기) |
 | `src/lib/view.ts` | 폴더 보기·검색·정렬·표시 형식 |
 | `src/app/actions.ts` | Tauri 명령 호출 래퍼(목록·미리보기·이름 바꾸기·삭제·로그인·내려받기). 오류는 던지지 않고 결과 값으로 돌려준다[^actions] |
-| `src/app/explorer.tsx` 외 | 화면(`detail-panel.tsx`, `entry-dialogs.tsx`, `settings-dialog.tsx`, `login.tsx`, 끌어다 놓기 `upload.tsx`) |
+| `src/app/explorer.tsx` 외 | 화면(`detail-panel.tsx`, `entry-dialogs.tsx`, `settings-dialog.tsx`, `login.tsx`, 끌어다 놓기 `upload.tsx`, 크게 보기 `viewer.tsx`) |
 
 # 명령
 
@@ -149,4 +151,5 @@ pnpm lint
 [^login]: src/app/login.tsx
 [^actions]: src/app/actions.ts
 [^upload]: src/app/upload.tsx
+[^viewer]: src/app/viewer.tsx
 [^spec]: docs/superpowers/specs/2026-12-04-s3-explorer-design.md

@@ -10,6 +10,7 @@ import { keyAccountAction, listItems, prepareUploadAction, saveCsvAction, upload
 import { DetailPanel, SelectionPanel } from './detail-panel';
 import { DeleteDialog, DeleteManyDialog, NewFolderDialog, RenameDialog } from './entry-dialogs';
 import { DropOverlay, UploadPanel, useFileDrop, type UploadRow } from './upload';
+import { ImageViewer } from './viewer';
 import { LoginForm } from './login';
 import { SettingsDialog } from './settings-dialog';
 import { applyTheme, savedTheme, toggleTheme } from '@/lib/theme';
@@ -59,6 +60,7 @@ export default function Explorer() {
   const [dialog, setDialog] = useState<{ kind: 'rename' | 'delete'; entry: Entry } | { kind: 'delete-many'; entries: Entry[]; keys: string[] } | { kind: 'new-folder' } | null>(null);
   const [checks, setChecks] = useState<{ view: string; keys: ReadonlySet<string> }>({ view: '', keys: new Set() });
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [viewer, setViewer] = useState<{ keys: string[]; start: string } | null>(null);
   const [dropHover, setDropHover] = useState<number | null>(null);
   const [uploads, setUploads] = useState<UploadRow[] | null>(null);
   const [uploading, setUploading] = useState(false);
@@ -183,7 +185,7 @@ export default function Explorer() {
   const markFresh = (bucketName: string, keys: string[]) => setFresh(f => new Set([...f, ...keys.map(k => `${bucketName}\n${k}`)]));
 
   // 끌어다 놓기: 창이 떠 있으면 무시하고, 올릴 수 없는 상황이면 막는 이유를 보여 준다.
-  const modalOpen = dialog !== null || settingsOpen;
+  const modalOpen = dialog !== null || settingsOpen || viewer !== null;
   const dropBlock = view === 'auth' ? '로그인한 뒤 올릴 수 있습니다'
     : !bucket.writable ? '읽기 전용 버킷이라 올릴 수 없습니다'
     : view === 'loading' ? '목록을 불러온 뒤 올릴 수 있습니다'
@@ -403,6 +405,7 @@ export default function Explorer() {
                 onDelete={() => { if (selectedEntry) setDialog({ kind: 'delete', entry: selectedEntry }); }}
                 onBack={() => setShowDetail(false)}
                 onToast={showToast}
+                onView={key => setViewer({ keys: entries.filter(e => e.kind === 'file' && previewKind(e.key) === 'image').map(e => e.key), start: key })}
               />
             )}
           </aside>
@@ -457,6 +460,9 @@ export default function Explorer() {
             setShowDetail(true);
             refresh();
           }} />
+      )}
+      {viewer && (
+        <ImageViewer bucket={bucket} keys={viewer.keys} start={viewer.start} onMove={setSelected} onClose={() => setViewer(null)} />
       )}
       {dropHover !== null && <DropOverlay count={dropHover} dest={`${bucket.name}/${prefix}`} blocked={dropBlock} />}
       {uploads && <UploadPanel rows={uploads} onClose={() => setUploads(null)} />}
