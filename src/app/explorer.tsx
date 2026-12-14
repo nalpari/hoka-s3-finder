@@ -5,7 +5,7 @@ import { CONFIG } from '@/config';
 import type { Bucket } from '@/lib/buckets';
 import { fmtDate, fmtSize, folderEntries, parentOf, previewKind, searchEntries, sortEntries, type Entry, type S3Item, type SortKey } from '@/lib/view';
 import { save } from '@tauri-apps/plugin-dialog';
-import { exportRows, toCsv } from '@/lib/export';
+import { checkedObjectKeys, exportRows, toCsv } from '@/lib/export';
 import { keyAccountAction, listItems, saveCsvAction, type KeyAccount } from './actions';
 import { DetailPanel, SelectionPanel } from './detail-panel';
 import { DeleteDialog, DeleteManyDialog, RenameDialog } from './entry-dialogs';
@@ -54,7 +54,7 @@ export default function Explorer() {
   const [sort, setSort] = useState<Sort>({ by: 'name', dir: 'asc' });
   const [selected, setSelected] = useState<string | null>(null);
   const [showDetail, setShowDetail] = useState(false);
-  const [dialog, setDialog] = useState<{ kind: 'rename' | 'delete'; entry: Entry } | { kind: 'delete-many'; entries: Entry[] } | null>(null);
+  const [dialog, setDialog] = useState<{ kind: 'rename' | 'delete'; entry: Entry } | { kind: 'delete-many'; entries: Entry[]; keys: string[] } | null>(null);
   const [checks, setChecks] = useState<{ view: string; keys: ReadonlySet<string> }>({ view: '', keys: new Set() });
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [toast, setToast] = useState({ text: '', show: false });
@@ -300,6 +300,10 @@ export default function Explorer() {
             <p className="summary num">{summary}</p>
           </div>
           <div className="actions">
+            {/* 좁은 화면은 작업 패널이 목록에 가려 따로 연다(넓은 화면에서는 CSS가 숨긴다). */}
+            {checkedEntries.length > 0 && (
+              <button className="btn selection-open" type="button" onClick={() => setShowDetail(true)}>선택 {checkedEntries.length}개 작업</button>
+            )}
             <button className="btn" type="button" onClick={refresh}>{ICON.refresh}새로고침</button>
           </div>
         </div>
@@ -313,6 +317,7 @@ export default function Explorer() {
                     <input type="checkbox" aria-label="모두 선택" disabled={entries.length === 0} checked={allChecked}
                       ref={el => { if (el) el.indeterminate = checkedEntries.length > 0 && !allChecked; }}
                       onChange={() => setChecked(allChecked ? [] : entries.map(e => e.key))} />
+                    <span>모두 선택</span>
                   </label>
                 </th>
                 {head('name', '이름')}{head('size', '크기', true)}{head('lastModified', '수정일', true)}
@@ -322,9 +327,9 @@ export default function Explorer() {
           </section>
           <aside className="detail" aria-label="선택한 항목">
             {view === 'ok' && checkedEntries.length > 0 && (
-              <SelectionPanel entries={checkedEntries} writable={bucket.writable === true} onClear={() => setChecked([])} onExport={exportChecked}
+              <SelectionPanel entries={checkedEntries} writable={bucket.writable === true} onClear={() => { setChecked([]); setShowDetail(false); }} onExport={exportChecked}
                 onCopyUrls={bucket.publicBaseUrl ? copyCheckedUrls : undefined}
-                onDelete={() => setDialog({ kind: 'delete-many', entries: checkedEntries })} onBack={() => setShowDetail(false)} />
+                onDelete={() => setDialog({ kind: 'delete-many', entries: checkedEntries, keys: [...checkedObjectKeys(items, checkedEntries)] })} onBack={() => setShowDetail(false)} />
             )}
             {view === 'ok' && checkedEntries.length === 0 && (
               <DetailPanel
@@ -363,11 +368,12 @@ export default function Explorer() {
           }} />
       )}
       {dialog?.kind === 'delete-many' && (
-        <DeleteManyDialog bucket={bucket} entries={dialog.entries} onClose={() => setDialog(null)}
+        <DeleteManyDialog bucket={bucket} entries={dialog.entries} expected={dialog.keys} onClose={() => setDialog(null)}
           onFailed={message => {
             // 일부가 지워졌을 수 있어 이 창의 항목으로 다시 시도하면 '없는 key'에 걸린다. 새 목록에서 다시 고르게 한다.
             setDialog(null);
             setError(message);
+            setShowDetail(false);
             refresh();
           }}
           onDone={removed => {

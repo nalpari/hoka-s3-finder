@@ -138,19 +138,20 @@ export function DeleteDialog({ bucket, entry, onDone, onClose }: {
 }
 
 // 체크박스로 고른 여러 항목을 지운다. 경로 대신 '삭제'를 입력해 확인한다.
-export function DeleteManyDialog({ bucket, entries, onDone, onFailed, onClose }: {
-  bucket: Bucket; entries: Entry[]; onDone(removed: number): void; onFailed(message: string): void; onClose(): void;
+// expected는 이 창에 보인 객체 key 전부(폴더 표식 포함). 서버가 다시 조회한 결과와 다르면 아무것도 지우지 않는다.
+export function DeleteManyDialog({ bucket, entries, expected, onDone, onFailed, onClose }: {
+  bucket: Bucket; entries: Entry[]; expected: string[]; onDone(removed: number): void; onFailed(message: string): void; onClose(): void;
 }) {
   const ref = useModal();
   const [typed, setTyped] = useState('');
   const [busy, setBusy] = useState(false);
-  const objects = entries.reduce((n, e) => n + (e.kind === 'folder' ? e.count : 1), 0);
+  const objects = expected.length;
 
   async function submit(ev: FormEvent<HTMLFormElement>) {
     if (submitter(ev) !== 'ok') return;
     ev.preventDefault();
     setBusy(true);
-    const r = await deleteManyAction(bucket.name, entries.map(e => e.key));
+    const r = await deleteManyAction(bucket.name, entries.map(e => e.key), expected);
     if (r.ok) onDone(r.data);
     else onFailed(r.message);
   }

@@ -125,11 +125,13 @@ pub async fn rename_entry(store: &dyn Store, bucket: &Bucket, from: &str, to: &s
 }
 
 pub async fn delete_entry(store: &dyn Store, bucket: &Bucket, key: &str) -> Result<usize, AppError> {
-  delete_entries(store, bucket, &[key.to_string()]).await
+  delete_entries(store, bucket, &[key.to_string()], None).await
 }
 
 // 고른 항목(파일·폴더)을 모두 먼저 검사해 하나라도 문제면 아무것도 지우지 않고, 통과하면 한 번에 지운다.
-pub async fn delete_entries(store: &dyn Store, bucket: &Bucket, keys: &[String]) -> Result<usize, AppError> {
+// expected는 사용자가 확인한 객체 key 전부(폴더 표식 포함)다. 다시 조회한 결과와 하나라도 다르면
+// (확인 뒤 다른 사람이 올리거나 지운 경우, 개수가 같아도) 지우지 않는다.
+pub async fn delete_entries(store: &dyn Store, bucket: &Bucket, keys: &[String], expected: Option<&[String]>) -> Result<usize, AppError> {
   assert_writable(bucket)?;
   if keys.is_empty() {
     return op("지울 항목을 고르세요".into());
@@ -146,6 +148,16 @@ pub async fn delete_entries(store: &dyn Store, bucket: &Bucket, keys: &[String])
     all.extend(folder_items(store, bucket, key).await?.into_iter().map(|i| i.key));
     if all.len() > MAX_FOLDER_OBJECTS {
       return over(all.len());
+    }
+  }
+  if let Some(expected) = expected {
+    let expected: BTreeSet<&str> = expected.iter().map(String::as_str).collect();
+    if !all.iter().map(String::as_str).eq(expected.iter().copied()) {
+      return op(format!(
+        "확인한 뒤 목록이 바뀌어 아무것도 지우지 않았습니다 (확인 {}개, 지금 {}개). 새로고침한 뒤 다시 고르세요",
+        expected.len(),
+        all.len()
+      ));
     }
   }
   // 파일 1,000개를 하나씩 확인하면 수십 초가 걸려 동시에 보낸다.
@@ -356,14 +368,45 @@ mod tests {
   async fn delete_entries_removes_files_and_folders_together() {
     let s = fake(&["a/1", "a/2", "b", "c", "d"]);
     let keys = ["a/".to_string(), "b".to_string(), "c".to_string()];
-    assert_eq!(delete_entries(&s, &contents(), &keys).await.unwrap(), 4);
+    assert_eq!(delete_entries(&s, &contents(), &keys, None).await.unwrap(), 4);
     assert_eq!(s.keys(), ["d"]);
+  }
+  fn strings(keys: &[&str]) -> Vec<String> {
+    keys.iter().map(|k| k.to_string()).collect()
+  }
+  #[tokio::test]
+  async fn delete_entries_with_matching_expected_removes_including_marker() {
+    let s = fake(&["a/", "a/1", "b", "c"]);
+    let expected = strings(&["b", "a/1", "a/"]);
+    assert_eq!(delete_entries(&s, &contents(), &strings(&["a/", "b"]), Some(&expected)).await.unwrap(), 3);
+    assert_eq!(s.keys(), ["c"]);
+  }
+  #[tokio::test]
+  async fn delete_entries_rejects_objects_added_after_confirm() {
+    let s = fake(&["a/1", "a/2", "a/new"]);
+    let expected = strings(&["a/1", "a/2"]);
+    assert!(is_op(delete_entries(&s, &contents(), &strings(&["a/"]), Some(&expected)).await));
+    assert_eq!(s.keys(), ["a/1", "a/2", "a/new"]);
+    assert!(!s.calls().iter().any(|c| c.starts_with("remove")), "{:?}", s.calls());
+  }
+  #[tokio::test]
+  async fn delete_entries_rejects_same_count_but_different_keys() {
+    let s = fake(&["a/1", "a/new"]);
+    let expected = strings(&["a/1", "a/2"]);
+    assert!(is_op(delete_entries(&s, &contents(), &strings(&["a/"]), Some(&expected)).await));
+    assert_eq!(s.keys(), ["a/1", "a/new"]);
+  }
+  #[tokio::test]
+  async fn delete_entries_rejects_marker_missing_from_expected() {
+    let s = fake(&["a/", "a/1"]);
+    assert!(is_op(delete_entries(&s, &contents(), &strings(&["a/"]), Some(&strings(&["a/1"]))).await));
+    assert_eq!(s.keys(), ["a/", "a/1"]);
   }
   #[tokio::test]
   async fn delete_entries_checks_all_before_removing_any() {
     let s = fake(&["a/1", "b"]);
     let keys = ["a/".to_string(), "b".to_string(), "missing".to_string()];
-    assert!(is_op(delete_entries(&s, &contents(), &keys).await));
+    assert!(is_op(delete_entries(&s, &contents(), &keys, None).await));
     assert_eq!(s.keys(), ["a/1", "b"]);
     assert!(!s.calls().iter().any(|c| c.starts_with("remove")), "{:?}", s.calls());
   }
@@ -374,16 +417,16 @@ mod tests {
     let all: Vec<&str> = keys.iter().map(String::as_str).collect();
     let s = fake(&all);
     let picked: Vec<String> = std::iter::once("a/".to_string()).chain(keys[600..].iter().cloned()).collect();
-    assert!(is_op(delete_entries(&s, &contents(), &picked).await));
+    assert!(is_op(delete_entries(&s, &contents(), &picked, None).await));
     // 한도를 넘으면 파일 존재 확인도 보내지 않는다.
     assert!(!s.calls().iter().any(|c| c.starts_with("remove") || c.starts_with("exists")), "{:?}", s.calls());
-    assert_eq!(delete_entries(&s, &contents(), &picked[..401]).await.unwrap(), 1000);
+    assert_eq!(delete_entries(&s, &contents(), &picked[..401], None).await.unwrap(), 1000);
   }
   #[tokio::test]
   async fn delete_entries_rejects_empty_and_readonly() {
     let s = fake(&["a"]);
-    assert!(is_op(delete_entries(&s, &contents(), &[]).await));
-    assert!(is_op(delete_entries(&s, &readonly(), &["a".to_string()]).await));
+    assert!(is_op(delete_entries(&s, &contents(), &[], None).await));
+    assert!(is_op(delete_entries(&s, &readonly(), &["a".to_string()], None).await));
     assert!(s.calls().is_empty());
   }
   #[tokio::test]

@@ -255,10 +255,10 @@ async fn delete(state: &AppState, bucket: &str, key: &str) -> Result<usize, AppE
   ops::delete_entry(&store(state, c).await?, &b, key).await
 }
 
-async fn delete_many(state: &AppState, bucket: &str, keys: &[String]) -> Result<usize, AppError> {
+async fn delete_many(state: &AppState, bucket: &str, keys: &[String], expected: &[String]) -> Result<usize, AppError> {
   let (b, c) = find_bucket(state, bucket)?;
   ops::assert_writable(&b)?;
-  ops::delete_entries(&store(state, c).await?, &b, keys).await
+  ops::delete_entries(&store(state, c).await?, &b, keys, Some(expected)).await
 }
 
 #[tauri::command]
@@ -282,8 +282,8 @@ pub async fn delete_entry(state: tauri::State<'_, AppState>, bucket: String, key
 }
 
 #[tauri::command]
-pub async fn delete_entries(state: tauri::State<'_, AppState>, bucket: String, keys: Vec<String>) -> Result<Value, ()> {
-  Ok(respond(delete_many(&state, &bucket, &keys).await, &format!("삭제 {}개", keys.len())))
+pub async fn delete_entries(state: tauri::State<'_, AppState>, bucket: String, keys: Vec<String>, expected: Vec<String>) -> Result<Value, ()> {
+  Ok(respond(delete_many(&state, &bucket, &keys, &expected).await, &format!("삭제 {}개", keys.len())))
 }
 
 #[tauri::command]
@@ -528,8 +528,8 @@ mod tests {
     assert_eq!(op_msg(delete(&s, "nope", "a").await), "알 수 없는 버킷입니다: nope");
     assert_eq!(op_msg(rename(&s, "hoka-qd-interface-data", "a", "b").await), "읽기 전용 버킷입니다: hoka-qd-interface-data");
     assert_eq!(op_msg(delete(&s, "hoka-qd-interface-data", "a").await), "읽기 전용 버킷입니다: hoka-qd-interface-data");
-    assert_eq!(op_msg(delete_many(&s, "hoka-qd-interface-data", &["a".into()]).await), "읽기 전용 버킷입니다: hoka-qd-interface-data");
-    assert_eq!(op_msg(delete_many(&s, "nope", &["a".into()]).await), "알 수 없는 버킷입니다: nope");
+    assert_eq!(op_msg(delete_many(&s, "hoka-qd-interface-data", &["a".into()], &["a".into()]).await), "읽기 전용 버킷입니다: hoka-qd-interface-data");
+    assert_eq!(op_msg(delete_many(&s, "nope", &["a".into()], &["a".into()]).await), "알 수 없는 버킷입니다: nope");
   }
 
   #[tokio::test]

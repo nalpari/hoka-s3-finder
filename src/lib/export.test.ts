@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { exportRows, publicUrl, toCsv } from './export.ts';
+import { checkedObjectKeys, exportRows, publicUrl, toCsv } from './export.ts';
 import type { Entry } from './view.ts';
 
 const it = (key: string, size = 1) => ({ key, size, lastModified: '2026-12-01T00:00:00.000Z' });
@@ -14,6 +14,19 @@ test('폴더는 안의 파일로 펼치고 표식 객체는 빼며, 같은 key�
   assert.deepEqual(rows[0].slice(0, 3), ['a.PNG', 'png', '2.0 KB']);
   assert.equal(rows[1][1], '파일');
   assert.equal(rows[2][5], 'https://cdn.example/fo/b.txt');
+});
+
+test('삭제 확인용 key: 폴더 표식과 하위 객체를 포함하고 이름이 비슷한 이웃 폴더는 빼기', () => {
+  const items = [it('bo/'), it('bo/a'), it('bo/x/b'), it('bo2/c'), it('fo/d'), it('fo/e')];
+  assert.deepEqual([...checkedObjectKeys(items, [folder('bo/'), file('fo/d')])].sort(), ['bo/', 'bo/a', 'bo/x/b', 'fo/d']);
+});
+
+test('폴더 2만 개를 고르면 각 폴더의 파일을 한 번씩 내보낸다', () => {
+  const items = Array.from({ length: 20000 }, (_, i) => it(`f${i}/a.png`));
+  const folders = Array.from({ length: 20000 }, (_, i) => folder(`f${i}/`));
+  const rows = exportRows(items, folders);
+  assert.equal(rows.length, items.length);
+  assert.deepEqual(new Set(rows.map(row => row[4])), new Set(items.map(item => item.key)));
 });
 
 test('공개 URL은 경로 조각마다 인코딩하고 / 는 그대로', () => {
