@@ -70,7 +70,7 @@ fn aws_err(message: impl ToString) -> AppError {
   AppError::Aws { name: "Error".into(), message: message.to_string() }
 }
 
-pub async fn s3_client(state: &AppState) -> Result<aws_sdk_s3::Client, AppError> {
+pub async fn s3_client(state: &AppState, account_id: &str) -> Result<aws_sdk_s3::Client, AppError> {
   #[cfg(debug_assertions)]
   if let Some(profile) = std::env::var("S3_FINDER_DEV_PROFILE").ok().filter(|p| !p.is_empty()) {
     let cfg = aws_config::defaults(aws_config::BehaviorVersion::latest())
@@ -80,7 +80,7 @@ pub async fn s3_client(state: &AppState) -> Result<aws_sdk_s3::Client, AppError>
       .await;
     return Ok(aws_sdk_s3::Client::new(&cfg));
   }
-  let c = state.roles.get(state.sso.as_ref(), &token_path()?, &CONFIG.sso.account_id, &CONFIG.sso.role_name).await?;
+  let c = state.roles.get(state.sso.as_ref(), &token_path()?, account_id, &CONFIG.sso.role_name).await?;
   let expiry = UNIX_EPOCH + Duration::from_millis(c.expiration_ms.max(0) as u64);
   let creds = aws_sdk_s3::config::Credentials::new(c.access_key_id, c.secret_access_key, Some(c.session_token), Some(expiry), "sso");
   let conf = aws_sdk_s3::config::Builder::from(&state.s3_config_base).credentials_provider(creds).build();
@@ -98,20 +98,27 @@ fn key_client(state: &AppState, k: &AccessKey, region: &str) -> aws_sdk_s3::Clie
 
 // 키 로그인이면 키로 찾은 버킷(쓰기는 IAM에 맡김)과 그 리전의 클라이언트, 아니면 config.json 버킷(클라이언트는 나중에 SSO로).
 // 자격 증명을 쓰기 전에 버킷을 검사해서, 로그아웃 상태에서도 버킷 오류가 그대로 보이게 한다.
-fn find_bucket(state: &AppState, name: &str) -> Result<(Bucket, Option<aws_sdk_s3::Client>), AppError> {
+// 키 로그인이면 키로 만든 클라이언트, SSO면 버킷이 있는 계정(클라이언트는 쓸 때 그 계정 역할로 만든다).
+#[derive(Debug)]
+enum Creds {
+  Key(aws_sdk_s3::Client),
+  Sso(&'static str),
+}
+
+fn find_bucket(state: &AppState, name: &str) -> Result<(Bucket, Creds), AppError> {
   if let Some(k) = state.key.lock().unwrap().clone() {
     let region = state.key_buckets.lock().unwrap().iter().find(|(n, _)| n == name).map(|(_, r)| r.clone());
     let region = region.ok_or_else(|| AppError::Op(format!("알 수 없는 버킷입니다: {name}")))?;
-    return Ok((Bucket { name: name.into(), writable: true }, Some(key_client(state, &k, &region))));
+    return Ok((Bucket { name: name.into(), writable: true }, Creds::Key(key_client(state, &k, &region))));
   }
-  let b = get_bucket(name)?;
-  Ok((Bucket { name: b.name.clone(), writable: b.writable }, None))
+  let (b, account) = get_bucket(name)?;
+  Ok((Bucket { name: b.name.clone(), writable: b.writable }, Creds::Sso(account)))
 }
 
-async fn client_or_sso(state: &AppState, c: Option<aws_sdk_s3::Client>) -> Result<aws_sdk_s3::Client, AppError> {
+async fn client_or_sso(state: &AppState, c: Creds) -> Result<aws_sdk_s3::Client, AppError> {
   match c {
-    Some(c) => Ok(c),
-    None => s3_client(state).await,
+    Creds::Key(c) => Ok(c),
+    Creds::Sso(account) => s3_client(state, account).await,
   }
 }
 
@@ -202,7 +209,7 @@ async fn download(state: &AppState, bucket: &str, key: &str, path: &str) -> Resu
   write_stream_to(Path::new(path), res.body.into_async_read()).await
 }
 
-async fn store(state: &AppState, c: Option<aws_sdk_s3::Client>) -> Result<S3Store, AppError> {
+async fn store(state: &AppState, c: Creds) -> Result<S3Store, AppError> {
   Ok(S3Store { client: client_or_sso(state, c).await? })
 }
 
@@ -810,9 +817,20 @@ mod tests {
     key_login_inner(&s, &dir.path().join("sso-token.json"), key(), &buckets_client(None, &[("a", Some("us-west-2")), ("b", None)])).await.unwrap();
     assert_eq!(*s.key_buckets.lock().unwrap(), [("a".into(), "us-west-2".into()), ("b".into(), CONFIG.region.clone())]);
     let (b, c) = find_bucket(&s, "a").unwrap();
-    assert!(b.writable && c.is_some());
-    assert_eq!(c.unwrap().config().region().map(|r| r.as_ref()), Some("us-west-2"));
+    assert!(b.writable);
+    let Creds::Key(c) = c else { panic!("키 클라이언트가 아님") };
+    assert_eq!(c.config().region().map(|r| r.as_ref()), Some("us-west-2"));
     assert_eq!(op_msg(find_bucket(&s, "hoka-qd-contents")), "알 수 없는 버킷입니다: hoka-qd-contents");
+  }
+
+  // SSO면 버킷 이름으로 계정을 찾는다(PRD 버킷은 PRD 계정).
+  #[test]
+  fn sso_bucket_uses_its_account() {
+    let s = state(Arc::new(NoApi));
+    let (b, c) = find_bucket(&s, "hoka-prd-contents").unwrap();
+    assert!(b.writable);
+    assert!(matches!(c, Creds::Sso("520183116823")));
+    assert!(matches!(find_bucket(&s, "hoka-qd-contents").unwrap().1, Creds::Sso("874927897637")));
   }
 
   #[test]

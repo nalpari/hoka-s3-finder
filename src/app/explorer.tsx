@@ -47,7 +47,11 @@ const pickBucket = (list: readonly Bucket[], name: string | null) => list.find(b
 
 export default function Explorer() {
   const [picked, setPicked] = useState<string | null>(null);
+  // SSO 환경(QD·PRD). 저장하지 않아 켤 때는 늘 첫 환경(QD)이다.
+  const [envIndex, setEnvIndex] = useState(0);
   const [account, setAccount] = useState<KeyAccount | null>(null);
+  // 키 로그인인지 처음 확인하기 전에는 환경 전환을 보이지 않는다(키 사용자에게 잠깐 보이지 않게).
+  const [accountChecked, setAccountChecked] = useState(false);
   const [items, setItems] = useState<S3Item[]>([]);
   const [view, setView] = useState<ViewState>('loading');
   const [reload, setReload] = useState(0);
@@ -71,8 +75,10 @@ export default function Explorer() {
   const searchRef = useRef<HTMLInputElement>(null);
   const shownView = useRef(''); // 지금 보이는 버킷·폴더·검색어. 늦게 끝난 업로드가 보던 화면을 바꾸지 않게 비교한다
   const query = queryInput.trim();
-  // 액세스 키면 그 키로 찾은 버킷, SSO면 config.json 버킷
-  const buckets = account?.buckets ?? CONFIG.buckets;
+  // 액세스 키면 그 키로 찾은 버킷, SSO면 고른 환경의 config.json 버킷
+  const env = CONFIG.envs[envIndex];
+  const buckets = account?.buckets ?? env.buckets;
+  const prd = !account && env.name === 'PRD';
   const bucket = pickBucket(buckets, picked);
 
   // 버킷 목록을 먼저 읽고(키 로그인이면 키로 매번 새로) 그 버킷의 파일 목록을 읽는다.
@@ -81,8 +87,9 @@ export default function Explorer() {
     (async () => {
       const acc = await keyAccountAction();
       if (cancelled) return;
+      setAccountChecked(true);
       if (acc.ok) setAccount(acc.data);
-      const r = acc.ok ? await listItems(pickBucket(acc.data?.buckets ?? CONFIG.buckets, picked).name) : acc;
+      const r = acc.ok ? await listItems(pickBucket(acc.data?.buckets ?? CONFIG.envs[envIndex].buckets, picked).name) : acc;
       if (cancelled) return;
       if (r.ok) {
         setItems(r.data);
@@ -98,7 +105,7 @@ export default function Explorer() {
       }
     })();
     return () => { cancelled = true; };
-  }, [picked, reload]);
+  }, [picked, reload, envIndex]);
 
   useEffect(() => {
     const onKey = (ev: KeyboardEvent) => {
@@ -112,7 +119,12 @@ export default function Explorer() {
   }, []);
 
   // 화면 색은 layout의 부트 스크립트가 이미 넣었고, 여기서는 창 제목 표시줄 테마를 맞춘다.
-  useEffect(() => { applyTheme(savedTheme()); }, []);
+  // PRD면 data-env로 PRD 색을 덮는다(applyTheme이 보고 제목 표시줄을 라이트로 둔다).
+  useEffect(() => {
+    if (prd) document.documentElement.dataset.env = 'prd';
+    else delete document.documentElement.dataset.env;
+    applyTheme(savedTheme());
+  }, [prd]);
 
   // 좁은 화면에서 목록 ↔ 상세 전환(시안 CSS가 body.show-detail을 본다)
   useEffect(() => { document.body.classList.toggle('show-detail', showDetail); }, [showDetail]);
@@ -140,6 +152,7 @@ export default function Explorer() {
   };
   const changeBucket = (name: string) => {
     setPicked(name);
+    setError(null);
     setPrefix('');
     setQueryInput('');
     setSelected(null);
@@ -239,7 +252,7 @@ export default function Explorer() {
 
   const who = account
     ? `액세스 키 ····${account.tail} · ${bucket.region ?? CONFIG.region}`
-    : `${CONFIG.sso.accountId} · ${CONFIG.sso.roleName} · ${CONFIG.region}`;
+    : `${env.accountId} · ${CONFIG.sso.roleName} · ${CONFIG.region}`;
 
   const parts = prefix.split('/').filter(Boolean);
   const crumbs: ReactNode[] = [<button key="root" type="button" onClick={() => enter('')}>{bucket.name}</button>];
@@ -323,6 +336,14 @@ export default function Explorer() {
             <path d="M6 9h10M6 13h6" stroke="#fff" strokeWidth="2" strokeLinecap="round" />
           </svg>
           <b>HOKA S3 Finder</b>
+          {accountChecked && !account && (
+            <div className="env-switch" role="group" aria-label="환경" title={uploading ? '파일을 올리는 중에는 환경을 바꿀 수 없습니다' : undefined}>
+              {CONFIG.envs.map((e, i) => (
+                <button key={e.name} type="button" aria-pressed={i === envIndex} disabled={uploading}
+                  onClick={() => { if (i !== envIndex) { setEnvIndex(i); changeBucket(e.buckets[0].name); } }}>{e.name}</button>
+              ))}
+            </div>
+          )}
           <div className="bucket">
             <label className="sr" htmlFor="bucket">버킷</label>
             <select id="bucket" value={bucket.name} onChange={ev => changeBucket(ev.target.value)}>
@@ -340,7 +361,7 @@ export default function Explorer() {
         </div>
         <div className="bar-end">
           <span className="who">{who}</span>
-          <button className="btn ghost icon-btn theme-btn" type="button" aria-label="라이트·다크 전환" title="라이트·다크 전환" onClick={toggleTheme}>{ICON.sun}{ICON.moon}</button>
+          {!prd && <button className="btn ghost icon-btn theme-btn" type="button" aria-label="라이트·다크 전환" title="라이트·다크 전환" onClick={toggleTheme}>{ICON.sun}{ICON.moon}</button>}
           <button className="btn ghost icon-btn" type="button" aria-label="설정" title="설정" onClick={() => setSettingsOpen(true)}>{ICON.settings}</button>
         </div>
       </header>
@@ -478,6 +499,9 @@ export default function Explorer() {
           onLoggedOut={() => {
             setSettingsOpen(false);
             setAccount(null);
+            // 다시 로그인하면 기본 환경(QD)에서 시작한다.
+            setEnvIndex(0);
+            setPicked(null);
             setItems([]);
             setSelected(null);
             setShowDetail(false);
