@@ -23,7 +23,9 @@ export function applyTheme(t: Theme) {
   if (t === 'system') delete document.documentElement.dataset.theme;
   else document.documentElement.dataset.theme = t;
   // getCurrentWindow는 브라우저에서 즉시 던져 .catch로 못 잡는다.
-  if (isTauri()) getCurrentWindow().setTheme(t === 'system' ? null : t).catch(() => {});
+  // PRD 화면은 라이트 색뿐이라 제목 표시줄도 라이트로 둔다.
+  const bar = document.documentElement.dataset.env === 'prd' ? 'light' : t === 'system' ? null : t;
+  if (isTauri()) getCurrentWindow().setTheme(bar).catch(() => {});
 }
 
 // 상단 바 해/달 버튼: 지금 보이는 테마의 반대로 바꿔 저장한다(시스템 설정에서 벗어남).

@@ -3,6 +3,7 @@ use crate::store::iso_millis;
 use async_trait::async_trait;
 use aws_sdk_s3::primitives::{DateTime, DateTimeFormat};
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 use std::future::Future;
 use std::path::{Path, PathBuf};
 
@@ -204,17 +205,17 @@ fn now_ms() -> i64 {
   std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64)
 }
 
-// 받은 자격 증명은 만료 5분 전까지 다시 쓴다.
+// 받은 자격 증명은 계정마다 만료 5분 전까지 다시 쓴다.
 #[derive(Default)]
 pub struct RoleCache {
-  cached: tokio::sync::Mutex<Option<RoleCredentials>>,
+  cached: tokio::sync::Mutex<HashMap<String, RoleCredentials>>,
 }
 
 impl RoleCache {
   pub async fn get(&self, api: &dyn SsoApi, path: &Path, account_id: &str, role_name: &str) -> Result<RoleCredentials, AppError> {
     // 네트워크 호출 동안에도 잠금을 쥔다: 동시에 온 요청이 한 번의 GetRoleCredentials를 함께 기다린다.
     let mut cached = self.cached.lock().await;
-    if let Some(c) = cached.as_ref().filter(|c| c.expiration_ms - 5 * 60_000 > now_ms()) {
+    if let Some(c) = cached.get(account_id).filter(|c| c.expiration_ms - 5 * 60_000 > now_ms()) {
       return Ok(c.clone());
     }
     let token = read_token(path, now_ms())?;
@@ -222,12 +223,12 @@ impl RoleCache {
       Err(AppError::Aws { name, .. }) if name == "UnauthorizedException" => return Err(AppError::LoginRequired),
       r => r?,
     };
-    *cached = Some(c.clone());
+    cached.insert(account_id.into(), c.clone());
     Ok(c)
   }
 
   pub async fn clear(&self) {
-    *self.cached.lock().await = None;
+    self.cached.lock().await.clear();
   }
 }
 
@@ -486,6 +487,22 @@ mod tests {
     assert_eq!(first.access_key_id, "a");
     assert_eq!(api.count("role"), 1);
     assert!(api.calls().contains(&"role t 1 r".to_string()));
+  }
+
+  // QD 자격 증명으로 PRD를 읽지 않게 계정마다 따로 받고 따로 다시 쓴다.
+  #[tokio::test]
+  async fn role_cache_is_per_account() {
+    let mut api = Fake::new();
+    api.role = Queue::new(vec![Ok(creds(i64::MAX / 2)), Ok(creds(i64::MAX / 2))]);
+    let (_d, file) = token_file();
+    finish_login(&api, &PendingLogin { expires_at_ms: i64::MAX, ..pending() }, &file, |_| async {}, now_ms).await.unwrap();
+    let cache = RoleCache::default();
+    for account in ["1", "2", "1"] {
+      cache.get(&api, &file, account, "r").await.unwrap();
+    }
+    assert_eq!(api.count("role"), 2);
+    assert!(api.calls().contains(&"role t 1 r".to_string()));
+    assert!(api.calls().contains(&"role t 2 r".to_string()));
   }
 
   #[tokio::test]

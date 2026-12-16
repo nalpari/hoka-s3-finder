@@ -1,10 +1,10 @@
 ---
 type: Project
 title: hoka-s3-finder
-description: S3 버킷의 파일을 찾고 미리 보고 이름을 바꾸고 지우는 탐색기. Next.js 화면과 Rust 백엔드로 만든 Tauri 데스크톱 앱이다. 기본 설정은 HOKA QA/개발 버킷 두 개.
+description: S3 버킷의 파일을 찾고 미리 보고 이름을 바꾸고 지우는 탐색기. Next.js 화면과 Rust 백엔드로 만든 Tauri 데스크톱 앱이다. 기본 설정은 HOKA QD(QA 겸용) 버킷이고, 상단에서 PRD 버킷으로 바꿀 수 있다.
 tags: [s3, nextjs, tauri, rust, sso]
 status: draft
-generated: { by: claude-code/claude-opus-5-5, at: 2026-12-14T00:00:00Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-12-16T00:00:00Z }
 sources:
   - id: next-config
     resource: ../../next.config.ts
@@ -78,12 +78,19 @@ Tauri 앱(Next 정적 화면 + Rust 명령)의 기능(목록·검색·미리보�
 
 # 버킷 (HOKA 기본값)
 
-계정 `874927897637`, SSO 역할 `3Top-CustomAccess`, 리전 `ap-northeast-2`[^config].
+환경 두 개(`config.json`의 `envs`, 첫 환경이 기본). SSO 역할은 둘 다 `3Top-CustomAccess`, 리전 `ap-northeast-2`[^config]. QA는 따로 없고 QD 버킷을 같이 쓴다.
 
-| 버킷 | 쓰기 | 공개 URL |
-|---|---|---|
-| `hoka-qd-contents` | 가능 | `https://hoka-qd-contents.innoplecloud.net/<key>` |
-| `hoka-qd-interface-data` | 읽기만 | 없음 |
+| 환경 | 계정 | 버킷 | 쓰기 | 공개 URL |
+|---|---|---|---|---|
+| QD | `874927897637` | `hoka-qd-contents` | 가능 | `https://hoka-qd-contents.innoplecloud.net/<key>` |
+| QD | | `hoka-qd-interface-data` | 읽기만 | 없음 |
+| PRD | `520183116823` | `hoka-prd-contents` | 가능 | 모름(기본 S3 주소) |
+| PRD | | `hoka-prd-interface-data` | 읽기만 | 없음 |
+| PRD | | `hoka-stg-contents` | 가능 | 모름(기본 S3 주소) |
+
+- **환경 전환**: 상단 바 `QD | PRD`(SSO일 때만). 켤 때는 늘 QD이고 고른 환경은 저장하지 않는다. 다시 로그인하지 않는다: Rust가 버킷 이름으로 그 버킷이 있는 계정을 찾고(버킷 이름은 AWS 전체에서 하나뿐), 그 계정의 역할 자격 증명을 계정별로 캐시해 쓴다[^commands].
+- **PRD 테마**: PRD로 바꾸면 `<html data-env="prd">`가 붙고 `globals.css` 맨 끝 블록이 색 변수를 Oracle EBS 풍 푸른 회색(스틸 블루 상단 바, 연노랑 선택 줄, 빨간 PRD 버튼)으로 덮는다. 라이트·다크 설정과 관계없이 이 색이고(다크 블록과 특이도가 같아 맨 끝에 둬서 이긴다), 해/달 버튼은 숨기며 창 제목 표시줄은 라이트다. QD로 오면 저장된 테마로 돌아간다[^theme].
+- PRD 역할의 실제 쓰기 권한은 확인하지 않았다(PRD 쓰기 시험 금지).
 
 `writable`을 적지 않은 버킷은 읽기 전용이다. 읽기 전용은 앱 코드에서만 강제한다(버튼 숨김 + Rust 명령 입구에서 거부)[^s3-ops].
 

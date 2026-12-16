@@ -1,5 +1,9 @@
 # Directory Update Log
 
+## 2026-12-16
+
+- **hoka-s3-finder (QD↔PRD 환경 전환)**: [hoka-s3-finder](/projects/hoka-s3-finder.md) 버킷 절을 환경(QD·PRD) 표로 바꾸고, 환경 전환(버킷 이름으로 계정 찾기·계정별 자격 증명 캐시)과 PRD 테마를 적었다.
+
 ## 2026-12-14
 
 - **hoka-s3-finder (PR #8 리뷰 반영, DEV-33)**: [hoka-s3-finder](/projects/hoka-s3-finder.md) 수동 업데이트 항목에 받는 중 로그아웃도 막는 점을 적었다.

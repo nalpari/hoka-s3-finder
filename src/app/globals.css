@@ -475,3 +475,34 @@ dialog.viewer::backdrop { background: transparent; }
 .viewer .nav svg { width: 22px; height: 22px; }
 .viewer .prev { left: 16px; }
 .viewer .next { right: 16px; }
+
+/* ── 환경 전환(QD·PRD) ── */
+.env-switch { flex: none; display: flex; border: 1px solid var(--control); border-radius: var(--radius-control); overflow: hidden; }
+.env-switch button {
+  height: 28px; padding: 0 10px; border: 0; background: var(--surface); color: var(--muted);
+  font: 600 12px/1 var(--sans); letter-spacing: .04em; cursor: pointer;
+}
+.env-switch button + button { border-left: 1px solid var(--control); }
+.env-switch button[aria-pressed="true"] { background: var(--text); color: var(--on-text); }
+
+/* ── PRD 테마: Oracle EBS 풍 푸른 회색. 라이트·다크 설정과 관계없이 이 색을 쓴다.
+   다크 블록과 특이도가 같아 파일 맨 끝에 둬서 이긴다. 다크 블록이 바꾸는 변수는 여기서 전부 다시 준다. ── */
+:root[data-env="prd"] {
+  color-scheme: light;
+  --ground: #cfdbe9; --surface: #f7f9fc; --raised: #e4ebf4; --active: #d6e0ec;
+  --border: #a9bad0; --rule: #dbe3ee; --control: #8ea3be;
+  --text: #1c2b3a; --muted: #4a5d73; --faint: #8a9bb0; --accent: #3f6596;
+  --negative: #c4242a; --warning: #92400e;
+  --pill-negative-bg: #ffedea; --pill-negative-ink: #831c1e;
+  --pill-warning-bg: #fffbeb; --pill-warning-ink: #92400e;
+  --pill-neutral-bg: #dbe3ee; --pill-neutral-ink: #2c3e52;
+  --on-text: #fff; --text-hover: #2c3e52; --on-negative: #fff; --negative-hover: #a91d22;
+  --selected: #ffffc0; --code-bg: #ffffc0;
+  --shadow: rgba(28, 43, 58, .22); --backdrop: rgba(28, 43, 58, .32);
+}
+:root[data-env="prd"] .bar { background: linear-gradient(#6a8cba, #5a7dab); color: #fff; }
+:root[data-env="prd"] .bar select, :root[data-env="prd"] .bar input { color: var(--text); }
+:root[data-env="prd"] .bar-end, :root[data-env="prd"] .bar .btn.ghost { color: #fff; }
+:root[data-env="prd"] .bar .btn.ghost:hover { background: rgba(255, 255, 255, .16); }
+:root[data-env="prd"] .env-switch { border-color: #fff; }
+:root[data-env="prd"] .env-switch button[aria-pressed="true"] { background: #c4242a; color: #fff; }
