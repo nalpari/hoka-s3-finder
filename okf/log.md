@@ -2,6 +2,8 @@
 
 ## 2026-12-16
 
+- **hoka-s3-finder (QD↔PRD 전환 다듬기)**: [hoka-s3-finder](/projects/hoka-s3-finder.md) 환경 전환에 로그아웃 뒤 QD 복귀, 올리는 중 잠김, 키 확인 뒤 표시, 오류 줄 지움을 적었다.
+- **hoka-s3-finder (QD↔PRD 리뷰 반영)**: [hoka-s3-finder](/projects/hoka-s3-finder.md) PRD 버킷 공개 URL을 "없음"으로 고쳤다(복사 버튼이 없다). PRD 테마에 제목 표시줄 복귀 처리를 적었다.
 - **hoka-s3-finder (QD↔PRD 환경 전환)**: [hoka-s3-finder](/projects/hoka-s3-finder.md) 버킷 절을 환경(QD·PRD) 표로 바꾸고, 환경 전환(버킷 이름으로 계정 찾기·계정별 자격 증명 캐시)과 PRD 테마를 적었다.
 
 ## 2026-12-14

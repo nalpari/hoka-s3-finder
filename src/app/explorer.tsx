@@ -50,6 +50,8 @@ export default function Explorer() {
   // SSO 환경(QD·PRD). 저장하지 않아 켤 때는 늘 첫 환경(QD)이다.
   const [envIndex, setEnvIndex] = useState(0);
   const [account, setAccount] = useState<KeyAccount | null>(null);
+  // 키 로그인인지 처음 확인하기 전에는 환경 전환을 보이지 않는다(키 사용자에게 잠깐 보이지 않게).
+  const [accountChecked, setAccountChecked] = useState(false);
   const [items, setItems] = useState<S3Item[]>([]);
   const [view, setView] = useState<ViewState>('loading');
   const [reload, setReload] = useState(0);
@@ -85,6 +87,7 @@ export default function Explorer() {
     (async () => {
       const acc = await keyAccountAction();
       if (cancelled) return;
+      setAccountChecked(true);
       if (acc.ok) setAccount(acc.data);
       const r = acc.ok ? await listItems(pickBucket(acc.data?.buckets ?? CONFIG.envs[envIndex].buckets, picked).name) : acc;
       if (cancelled) return;
@@ -149,6 +152,7 @@ export default function Explorer() {
   };
   const changeBucket = (name: string) => {
     setPicked(name);
+    setError(null);
     setPrefix('');
     setQueryInput('');
     setSelected(null);
@@ -332,10 +336,10 @@ export default function Explorer() {
             <path d="M6 9h10M6 13h6" stroke="#fff" strokeWidth="2" strokeLinecap="round" />
           </svg>
           <b>HOKA S3 Finder</b>
-          {!account && (
-            <div className="env-switch" role="group" aria-label="환경">
+          {accountChecked && !account && (
+            <div className="env-switch" role="group" aria-label="환경" title={uploading ? '파일을 올리는 중에는 환경을 바꿀 수 없습니다' : undefined}>
               {CONFIG.envs.map((e, i) => (
-                <button key={e.name} type="button" aria-pressed={i === envIndex}
+                <button key={e.name} type="button" aria-pressed={i === envIndex} disabled={uploading}
                   onClick={() => { if (i !== envIndex) { setEnvIndex(i); changeBucket(e.buckets[0].name); } }}>{e.name}</button>
               ))}
             </div>
@@ -495,6 +499,9 @@ export default function Explorer() {
           onLoggedOut={() => {
             setSettingsOpen(false);
             setAccount(null);
+            // 다시 로그인하면 기본 환경(QD)에서 시작한다.
+            setEnvIndex(0);
+            setPicked(null);
             setItems([]);
             setSelected(null);
             setShowDetail(false);

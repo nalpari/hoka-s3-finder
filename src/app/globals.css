@@ -484,6 +484,7 @@ dialog.viewer::backdrop { background: transparent; }
 }
 .env-switch button + button { border-left: 1px solid var(--control); }
 .env-switch button[aria-pressed="true"] { background: var(--text); color: var(--on-text); }
+.env-switch button:disabled { cursor: not-allowed; opacity: .6; }
 
 /* ── PRD 테마: Oracle EBS 풍 푸른 회색. 라이트·다크 설정과 관계없이 이 색을 쓴다.
    다크 블록과 특이도가 같아 파일 맨 끝에 둬서 이긴다. 다크 블록이 바꾸는 변수는 여기서 전부 다시 준다. ── */
@@ -500,9 +501,11 @@ dialog.viewer::backdrop { background: transparent; }
   --selected: #ffffc0; --code-bg: #ffffc0;
   --shadow: rgba(28, 43, 58, .22); --backdrop: rgba(28, 43, 58, .32);
 }
-:root[data-env="prd"] .bar { background: linear-gradient(#6a8cba, #5a7dab); color: #fff; }
+:root[data-env="prd"] .bar { background: linear-gradient(#54779f, #4a6d99); color: #fff; } /* 흰 작은 글자 대비 4.5:1 이상 */
 :root[data-env="prd"] .bar select, :root[data-env="prd"] .bar input { color: var(--text); }
 :root[data-env="prd"] .bar-end, :root[data-env="prd"] .bar .btn.ghost { color: #fff; }
 :root[data-env="prd"] .bar .btn.ghost:hover { background: rgba(255, 255, 255, .16); }
+/* 스틸 블루 바 위에서는 강조색 포커스 테두리가 안 보여 흰색으로 */
+:root[data-env="prd"] .bar :focus-visible { outline-color: #fff; }
 :root[data-env="prd"] .env-switch { border-color: #fff; }
 :root[data-env="prd"] .env-switch button[aria-pressed="true"] { background: #c4242a; color: #fff; }
